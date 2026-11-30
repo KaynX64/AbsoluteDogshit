@@ -12,7 +12,7 @@ Sibling of this directory's `AGENTS.md`. Each mobile monolith has its own slice 
 
 | ID | File | LOC | Commit | Map | Role |
 |---|------|-----|--------|-----|------|
-| MB-01 | `mobile/lib/screens/patient_portal_screen.dart` | 3461 | e0aadaa | `codeslice/MB-01-PatientPortalScreen-parts/` | Patient 5-tab shell: overview/QR pass, appointments, SOS, documents, profile; queue socket, offline SOS |
+| MB-01 | `mobile/lib/screens/patient_portal_screen.dart` | 808 | working tree | `codeslice/MB-01-PatientPortalScreen-parts/` | Patient 5-tab shell: overview/QR pass, appointments, SOS, documents, profile; queue socket, offline SOS |
 | MB-02 | `mobile/lib/screens/consultation_scheduler_screen.dart` | 2327 | working tree | `codeslice/MB-02-ConsultationSchedulerScreen.md` | Appointment booking and cancellation screen (Book a consultation + My appointments tabs) with live slot sync. |
 | MB-03 | `mobile/lib/screens/documents_viewer_screen.dart` | 2205 | working tree | `codeslice/MB-03-DocumentsViewerScreen.md` | Documents viewer: immutable recorded prescriptions, clearances, lab/imaging, QR verification and streamed PDF download. |
 | MB-04 | `mobile/lib/screens/responder_screen.dart` | 88 | working tree | `codeslice/MB-04-ResponderScreen.md` | Dedicated responder route using the shared incident roster and duty controls. |

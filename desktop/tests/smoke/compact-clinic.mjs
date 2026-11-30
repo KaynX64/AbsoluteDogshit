@@ -348,6 +348,30 @@ try {
   const historyImage = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(screenshots, 'consultation-documents.png'), Buffer.from(historyImage.data, 'base64'));
   console.log('Consultation document scoping, legacy access, preview, lazy reads, empty/error/retry and stale-response checks passed.');
+  // Starting a checked-in visit refreshes the active queue while its editor stays open.
+  await run(`const fetchBeforeStart = window.fetch;
+    smoke.visitStarted = false;
+    window.fetch = async (input, options = {}) => {
+      const url = new URL(input.url || input, location.href);
+      if (url.pathname.endsWith('/appointments/15/status') && options.method === 'PATCH') {
+        smoke.visitStarted = true;
+        return Response.json({});
+      }
+      if (url.pathname.endsWith('/appointments/today') && url.searchParams.get('filter') === 'active') {
+        return Response.json([{ appointment_id: 15, patient_id: 5, first_name: 'Synthetic',
+          last_name: smoke.visitStarted ? 'Refreshed' : 'CheckedIn', status: smoke.visitStarted ? 'serving' : 'checked_in',
+          appointment_type: 'Medical', time_slot: '09:00 AM', date_time: new Date().toISOString() }]);
+      }
+      return fetchBeforeStart(input, options);
+    };
+    smoke.click('Queue', '.sb-item');`);
+  await wait("document.querySelector('.doctor-patient-card')?.textContent.includes('CheckedIn')");
+  await run("document.querySelector('#doctor-tab-encounter').click()");
+  await wait("document.querySelector('#encounter-diagnosis')?.getClientRects().length");
+  await run("smoke.fill(document.querySelector('#encounter-diagnosis'), 'Unsaved diagnosis'); smoke.click('Begin consultation')");
+  await wait("document.querySelector('.doctor-patient-card')?.textContent.includes('Refreshed')");
+  assert.equal(await run("document.querySelector('#encounter-diagnosis').value"), 'Unsaved diagnosis',
+    'refreshing the selected visit preserves the encounter draft');
   await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
   await delay(300);
   assert.equal(await run("getComputedStyle(document.querySelector('.app-main')).overflowY === 'auto'"), true,

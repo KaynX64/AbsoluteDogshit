@@ -288,6 +288,71 @@ void main() {
     },
   );
 
+  testWidgets('overview restores scroll after cancelling an SOS hold', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'jwt_token': 'fixture'});
+    final data = MobileSessionData.instance..clear();
+    addTearDown(data.clear);
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      requests.add(request.url.path);
+      return http.Response(
+        request.url.path.endsWith('/privacy/status')
+            ? '{"hasConsented":true}'
+            : '{}',
+        200,
+      );
+    });
+    final controller = AccountThemeController(client: client);
+    addTearDown(client.close);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      AccountThemeScope(
+        controller: controller,
+        child: MaterialApp(
+          home: PatientPortalScreen(
+            user: const {'user_id': 1, 'first_name': 'Fixture'},
+            initialProfile: const {},
+            client: client,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final overview = find.byKey(const PageStorageKey('overview'));
+    double offset() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(of: overview, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position
+        .pixels;
+    await tester.drag(overview, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    final previous = offset();
+    expect(previous, greaterThan(0));
+    await tester.tap(find.text('SOS').last);
+    await tester.pumpAndSettle();
+    final consent = find.byType(Checkbox);
+    await tester.ensureVisible(consent);
+    await tester.tap(consent);
+    await tester.pump();
+    final button = find.text('TRY SOS');
+    await tester.ensureVisible(button);
+    final hold = await tester.startGesture(tester.getCenter(button));
+    await tester.pump(const Duration(milliseconds: 300));
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(find.text('SOS cancelled.'), findsOneWidget);
+    await tester.tap(find.text('Overview').last);
+    await tester.pumpAndSettle();
+    expect(offset(), previous);
+    expect(requests, isNot(contains('/api/emergency/sos')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'queue refresh bursts coalesce and polling pauses in background',
     (tester) async {

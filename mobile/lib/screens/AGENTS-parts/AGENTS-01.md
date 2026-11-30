@@ -20,6 +20,8 @@ Start with the [code-slice index](../CODESLICE.md) when navigating the patient p
 
 ### patient_portal_screen.dart — patient hub
 
+The shell owns session state, polling, and SOS timers. Its patient_portal/ parts contain the identity helpers, navigation, dialogs, and Overview, SOS, and Profile widgets.
+
 - [Slice map](../CODESLICE.md#quick-index) (MB-01). The five destinations are Overview, Appointments, SOS, Documents and Profile.
 - Consent uses `_checkPrivacyConsent`, `_recordConsent` and `_revokeConsent`. The portal raises the required consent modal on startup when consent is missing.
 - `_initQueueSocket` calls `_fetchActiveQueueTicket` on `queue:updated`. The same fetch runs on a 30-second foreground/online poll. Overlapping triggers share a request and queue one follow-up; resume/reconnect refresh immediately, and unchanged tickets do not rebuild. `_fetchQRPass` loads the dynamic health pass and `_fetchProfile` loads profile data and caches emergency information.

@@ -29,7 +29,6 @@ export async function sendAppointmentEmail({ toEmail, ...details }, { adminTest 
       from: { name: 'LeoVital', address: 'no-reply@psu.edu.ph' },
       to: { address: toEmail, name: '' },
       ...email,
-      subject: adminTest ? ` ${email.subject}` : email.subject,
     });
     return message.accepted.length === 1;
   } catch (error) {
