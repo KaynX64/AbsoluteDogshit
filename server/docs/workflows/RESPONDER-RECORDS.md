@@ -16,7 +16,7 @@ Mobile contains no report editor or report-writing service methods. Pending summ
 
 ## API and access
 
-All new routes below are under `/api/emergency` and require authentication plus live clinical responder access. Community accounts cannot use them. Filed-report reads also check live ADMIN membership and `INCIDENT_RECORDS_VIEW`; a Limited Admin's other clinical roles do not bypass that grant. Non-admin clinical responders may review filed reports. Administrator archive reads additionally require active staff responder authorization; patient-owned document access remains independent. Qualification is defined in the [appointment workflow](RESPONDER-QUALIFICATIONS.md).
+All new routes below are under `/api/emergency` and require authentication plus live clinical responder access. Community accounts cannot use them. Filed-report reads also check live ADMIN membership and `INCIDENT_RECORDS_VIEW`; a Limited Admin's other clinical roles do not bypass that grant. Non-admin clinical responders may review filed reports. The separate administrative archive (`GET /incident-reports` and `GET /incident-reports/:reportId/pdf`) requires ADMIN archive permission without a responder appointment. Super Admins retain full archive access; Limited Admins need `INCIDENT_RECORDS_VIEW`. Administrator reads through the document PDF route use the same grant, while patient-owned document access remains independent. Archive access does not authorize live alerts, pending reports, drafts, filing or emergency actions. Qualification is defined in the [appointment workflow](RESPONDER-QUALIFICATIONS.md).
 
 | Method and path | Purpose |
 |---|---|
