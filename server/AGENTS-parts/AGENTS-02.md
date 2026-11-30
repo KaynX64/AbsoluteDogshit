@@ -2,8 +2,8 @@
 
 ## Auth model — src/auth/
 
-- `login.js` owns login rate limiting, the bcrypt timing equalizer, role lookup, and the 24-hour JWT with `user_id`, `email`, `roles`, `auth_method`, session `purpose`, and `jti`. Password sign-in uses desktop staff roles or the dedicated local demo route.
-- `oauth/googleLogin.js` coordinates verification in `oauth/googleIdentity.js` and transactional role checks and binding in `oauth/googleAccount.js`. This flow verifies Google ID tokens for the configured audience, requires the verified email and hosted domain to match `psu.edu.ph`, and binds the immutable Google subject to an active, existing account. `loginPolicy.js` gates demo passwords to opted-in development against a loopback DB host. [Mobile setup](../../mobile/README.md#psu-google-sign-in)
+- `login.js` owns login rate limiting, the bcrypt timing equalizer, role lookup, and the 24-hour JWT with `user_id`, `email`, `roles`, `auth_method`, session `purpose`, and `jti`. Password sign-in uses a shared account check. The desktop route also requires a staff role.
+- `oauth/googleLogin.js` coordinates verification in `oauth/googleIdentity.js` and transactional role checks and binding in `oauth/googleAccount.js`. This flow verifies Google ID tokens for the configured audience, requires the verified email and hosted domain to match `psu.edu.ph`, and binds the immutable Google subject to an active, existing account. `loginPolicy.js` validates the session purpose and supported sign-in methods. [Mobile setup](../../mobile/README.md#psu-google-sign-in)
 - Run the [mobile OAuth preflight](../../docs/agent-guidance/MOBILE-OAUTH-PREFLIGHT.md) for sign-in setup or failure reports involving the API.
 - `middleware.js` authenticates HTTP requests. It shares the Redis denylist key and active-account query in `session.js` with Socket.IO. HTTP authentication stops when the response closes during either lookup. `logout.js` and `password.js` write revocations using the same key.
 - `attachmentTokens.js` issues short-lived, attachment-bound, single-use download tokens and checks for replays.
@@ -40,7 +40,7 @@ Set `VALETUDO_MIGRATION_TEST_PORT` for a disposable MySQL 8 instance to include 
 
 `node --test tests/<file>.test.js` from `server/`. The crypto vault suite checks v2 envelopes and startup configuration in isolated processes. `scripts/encrypt-plaintext-health-profiles.js` is a one-off tool for encrypting legacy plaintext rows.
 
-`npm run seed:clinic -- --development-fixture` runs the [synthetic clinic fixture](../../README.md#synthetic-clinic-data) against a loopback development database that has the schema's demo clinical staff accounts.
+[seedData.sql](../seedData.sql) loads the development fixture with a shared password after migrations on a fresh local database. `npm run seed:development` uses `CLINIC_FIXTURE_PASSWORD` to load the fixture or restore disabled fixture passwords. `npm run seed:clinic -- --development-fixture` adds the clinic walkthrough. [Local fixture setup](../../README.md#synthetic-clinic-data)
 
 ## Security controls to preserve
 

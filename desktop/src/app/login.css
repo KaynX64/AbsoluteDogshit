@@ -517,7 +517,7 @@
   color: var(--primary-soft);
 }
 
-/* ── Dev quick sign-in ──────────────────────────────────────────── */
+/* ── Development accounts ───────────────────────────────────────── */
 .login-dev {
   width: 100%;
   max-width: 424px;
@@ -527,12 +527,17 @@
   background: rgba(255, 255, 255, 0.5);
 }
 .login-dev-label {
-  margin: 0 0 9px;
+  margin: 0 0 4px;
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 1.5px;
   text-transform: uppercase;
   color: var(--text-muted);
+}
+.login-dev-help {
+  margin: 0 0 9px;
+  font-size: 11px;
+  color: var(--text-sub);
 }
 .login-dev-grid {
   display: grid;

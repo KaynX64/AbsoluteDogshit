@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { loadDevelopmentFixture } from '../scripts/load-development-fixture.js';
 import { test } from 'node:test';
 import mysql from 'mysql2/promise';
 import express from 'express';
@@ -29,8 +29,7 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
         await new Promise(resolve => server.close(resolve));
     } t.mock.restoreAll(); await db.end(); if (!/^vhl_qualification_test_[a-f0-9]+$/.test(database))
         throw Error('Unsafe test database name'); await admin.query('DROP DATABASE IF EXISTS ??', [database]); await admin.end(); await pool.end(); });
-    const source = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
-    await admin.query(source.replaceAll('`valetudo_healthlink`', '`' + database + '`'));
+    await loadDevelopmentFixture(admin, database);
     await runMigrations(db);
     t.mock.method(pool, 'query', (...args) => db.query(...args));
     t.mock.method(pool, 'getConnection', () => db.getConnection());
@@ -160,7 +159,7 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     // Leave version 016 in place to simulate upgrading an existing Stage1 database.
     const [[auditMigration]] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version = 16');
     await db.query('DELETE FROM SCHEMA_MIGRATIONS WHERE version >= 17');
-    assert.equal(await runMigrations(db), 2);
+    assert.equal(await runMigrations(db), 5);
     const [ledger] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version >= 16 ORDER BY version');
     assert.deepEqual(ledger[0], auditMigration);
     assert.equal(ledger[1].version, 17);

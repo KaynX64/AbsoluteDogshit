@@ -3,9 +3,9 @@
 Mobile screens slice map · [index](../CODESLICE.md) · working tree · check from repo root: `python3 scripts/verify_codeslice.py mobile/lib/screens/codeslice .`
 
 ## MB-06 · mobile/lib/screens/login_screen.dart
-**LOC:** 485 · **Role:** Seeded-account password and PSU Google sign-in, secure session persistence and role routing
+**LOC:** 485 · **Role:** HealthLink password and PSU Google sign-in, secure session persistence and role routing
 **Mounted by:** splash_screen.dart when no stored session remains, logout paths of both role screens, the session timeout listener, and ChangePasswordScreen
-**API surface:** POST /api/auth/mobile/synthetics (seeded credentials), POST /api/auth/mobile/google (Google ID token)
+**API surface:** POST /api/auth/mobile/password (HealthLink credentials), POST /api/auth/mobile/google (Google ID token)
 **Realtime:** starts the authenticated alert session after sign-in
 **State / key fields:** Password form, text controllers, active sign-in method, secure storage, password visibility and sign-in errors
 

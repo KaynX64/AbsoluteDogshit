@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { loadDevelopmentFixture } from '../scripts/load-development-fixture.js';
 import { Readable } from 'node:stream';
 import { inflateSync } from 'node:zlib';
 import { test } from 'node:test';
@@ -104,8 +104,7 @@ test('v2 issuance, concurrent retry, rollback, cancellation and snapshot readers
   const admin = await mysql.createConnection({ ...options, multipleStatements: true });
   const db = mysql.createPool({ ...options, database, connectionLimit: 5 });
   t.after(async () => { await db.end(); try { await admin.query('DROP DATABASE IF EXISTS ??', [database]); } finally { await admin.end(); } });
-  const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
-  await admin.query(schema.replaceAll('`valetudo_healthlink`', '`' + database + '`'));
+  await loadDevelopmentFixture(admin, database);
   t.mock.method(pool, 'query', db.query.bind(db));
   t.mock.method(pool, 'getConnection', db.getConnection.bind(db));
   await db.query("UPDATE STAFF_PROFILES SET signature_s3_key = 'fixture-signature', signature_sha256 = ? WHERE user_id = 2", ['a'.repeat(64)]);

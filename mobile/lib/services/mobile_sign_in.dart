@@ -16,9 +16,7 @@ class MobileSignIn {
 
   /// Identifies mobile sessions that the app can validate with the API.
   static bool acceptsSavedSession(Object? method) =>
-      method == 'mobile_google' ||
-      method == 'mobile_password' ||
-      method == 'mobile_demo';
+      method == 'mobile_google' || method == 'mobile_password';
 
   static String failureMessage(Object error) {
     if (error is _MobileSignInError) return error.message;

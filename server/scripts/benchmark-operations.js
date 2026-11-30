@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { loadDevelopmentFixture } from './load-development-fixture.js';
 import { createServer } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { mock } from 'node:test';
@@ -67,8 +67,7 @@ let redis;
 let io;
 let s3;
 try {
-  const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
-  await admin.query(schema.replaceAll('`valetudo_healthlink`', '`' + database + '`'));
+  await loadDevelopmentFixture(admin, database);
   const importedPool = await import('../src/db/pool.js');
   pool = importedPool.pool;
   const cache = await import('../src/utils/redisClient.js');

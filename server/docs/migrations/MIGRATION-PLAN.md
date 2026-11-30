@@ -28,10 +28,25 @@ Prefer rolling back analytics or admission separately while retaining migration 
 - Migration 013 adds structured prescription snapshots, ordered encrypted item details, decimal external quantities and issuance request uniqueness. Historical clinical values and stored PDFs are retained. Deploy updated server/readers with v2 issuance disabled, release desktop/mobile, complete clinician review, then enable the flag. See [prescribing rollout](../workflows/PRESCRIBING-ROLLOUT.md) and [API contract](../workflows/STRUCTURED-PRESCRIBING.md).
 - Migration 014 adds account-scoped SOS request identities and a delivery lease to `EMERGENCY_ALERTS`. Existing alerts have no scheduled delivery. Deploy the API and confirm the SOS Dispatch Worker is running before releasing the keyed mobile client. Test an interrupted receipt and a concurrent retry against disposable MySQL.
 - Migration 015 adds encrypted author-owned incident report drafts and history indexes. The pending worklist keeps unfinished reports across days. [Responder records and client rollout](../workflows/RESPONDER-RECORDS.md).
-- Migration 017 adds responder applications, reviewers, assessments, private evidence, appointments and notices. Existing roles/flags become draft candidates, never approvals. Preserve staged legacy access while clinic reviewers prepare a roster, deploy clients, then explicitly enable qualification enforcement. Fresh schemas include labelled synthetic demos; existing production migrations do not fabricate approval. See [qualification deployment](../workflows/RESPONDER-QUALIFICATIONS.md#deployment-and-synthetic-scenarios).
+- Migration 017 adds responder applications, reviewers, assessments, private evidence, appointments and notices. Existing roles/flags become draft candidates, never approvals. Preserve staged legacy access while clinic reviewers prepare a roster, deploy clients, then explicitly enable qualification enforcement. The optional [development fixture](../../../README.md#synthetic-clinic-data) includes labelled synthetic scenarios. Production migrations do not fabricate approval. See [qualification deployment](../workflows/RESPONDER-QUALIFICATIONS.md#deployment-and-synthetic-scenarios).
 - Migration 018 adds `APPOINTMENTS.last_reminder_lead_minutes`. The worker interprets an old sent flag as a 24-hour checkpoint when the new value is absent. Stop old API processes before upgrading, then deploy the updated server before the desktop editor. Before rolling back to an earlier server, set **Appointment reminders** to a single 1,440-minute entry and apply the policy to remove the override. Then follow the ledger rollback steps above. [Server Policy guide](../../src/config/SERVER-POLICY.md#appointment-reminders)
-- Migration 020 suspends ambiguous historical seed matches and replaces their password hash with a disabled marker. Review suspended rows with a password hash beginning with `disabled-`, confirm ownership, issue a new unique local credential, and then reactivate. All clients must sign in again when the server starts requiring session-purpose tokens.
-- Migration 019 adds the unique Google account ID and demo flag to `USERS`, and recognizes the repository's existing synthetic accounts. Provision and test a real desktop administrator before upgrading an installation that still uses the seeded admin. Configure `GOOGLE_OAUTH_CLIENT_ID`, deploy the server, and release the updated mobile app with the same client ID. Verify a real PSU account and an outside-domain account on a signed device build before rollout. [Mobile sign-in setup](../../../mobile/README.md#psu-google-sign-in)
+- Migration 019 added the unique Google account ID and the original demo flag to `USERS`. Migration 020 suspended ambiguous historical seed matches.
+- Migration 021 drops the demo flag. It suspends accounts identified as having the published seed password and replaces that credential with a disabled marker. Account records, roles, and Google links carry forward. Before upgrading, verify a desktop administrator can sign in with a unique password. For affected accounts, confirm ownership, reset the password, and reactivate the account as appropriate. For fixture accounts on an isolated local database, use `npm run seed:development` with a new development password. Use a mobile build with `POST /api/auth/mobile/password`. Former demo sessions require a fresh sign-in. [Local fixture setup](../../../README.md#synthetic-clinic-data) · [Mobile sign-in setup](../../../mobile/README.md#psu-google-sign-in)
+
+## Initial administrator
+
+Fresh provisioning creates the schema and role catalog. From `server/`, point `.env` at the new database and run the following commands in PowerShell 7. Use the administrator's actual email and name.
+
+```powershell
+$env:BOOTSTRAP_ADMIN_PASSWORD = Read-Host -MaskInput 'Initial administrator password'
+try {
+    npm run bootstrap:admin -- admin@example.edu First Last
+} finally {
+    Remove-Item Env:BOOTSTRAP_ADMIN_PASSWORD
+}
+```
+
+The command creates the first account with the Admin role on an empty database. Sign in on desktop and create additional accounts through User Management.
 
 ## Rehearsal and recovery
 

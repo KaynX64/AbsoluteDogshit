@@ -31,7 +31,7 @@
 
 ### login_screen.dart
 - [Slice map](../codeslice/MB-06-LoginScreen.md).
-- The password form submits credentials to `POST /api/auth/mobile/password` in every build mode and accepts either `mobile_password` (an account password) or `mobile_demo` (an opted-in seeded account) as the returned method. Older builds still post to `POST /api/auth/mobile/synthetics`. Google sign-in uses `POST /api/auth/mobile/google`. `_handleLogin` persists the JWT, user and server sign-in method, binds the account theme and starts the shared alert session. Device registration runs asynchronously.
+- The password form submits credentials to `POST /api/auth/mobile/password` in every build mode and expects the `mobile_password` session method. Google sign-in uses `POST /api/auth/mobile/google`. `_handleLogin` persists the JWT, user and server sign-in method, binds the account theme and starts the shared alert session. Device registration runs asynchronously.
 - Sign-in bounds the wait for the API response. Google picker failures, rejected credentials, unavailable sign-in endpoints, transport failures and invalid session responses have distinct messages.
 - The Google button uses the bundled `assets/google_sign_in_logo.png` on a white surface and keeps its text readable at large text sizes. [Google branding guidelines](https://developers.google.com/identity/branding-guidelines)
 - After storing the session, bind its account theme through `AccountThemeScope` before navigation. Never carry the previous account's theme into a new sign-in.

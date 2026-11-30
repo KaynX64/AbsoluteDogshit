@@ -20,7 +20,7 @@ The repository is named `AbsoluteDogshit`. The project and desktop console use *
 
 Accounts can have multiple roles. Admin grants and analytics scopes further restrict access. UI navigation reflects access, while the server enforces it.
 
-The mobile sign-in screen opens with an email and password form that accepts an active account's HealthLink password, along with seeded accounts on an opted-in development server. The Google option verifies a PSU Google Workspace identity against an existing HealthLink account. Desktop staff sign in with a HealthLink password and a staff role. [Mobile sign-in setup](../../mobile/README.md#psu-google-sign-in)
+The mobile sign-in screen opens with an email and password form that accepts an active account's HealthLink password. The Google option verifies a PSU Google Workspace identity against an existing HealthLink account. Desktop staff sign in with a HealthLink password and a staff role. [Mobile sign-in setup](../../mobile/README.md#psu-google-sign-in)
 
 ## How the system is built
 

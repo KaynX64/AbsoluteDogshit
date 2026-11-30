@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
+import { loadDevelopmentFixture } from './load-development-fixture.js';
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { availableParallelism, cpus, totalmem } from 'node:os';
@@ -41,8 +42,7 @@ async function listen(server, scheme = 'http') {
 }
 
 async function seed(admin, database) {
-  const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
-  await admin.query(schema.replaceAll('`valetudo_healthlink`', '`' + database + '`'));
+  await loadDevelopmentFixture(admin, database);
   await admin.query('USE ??', [database]);
   const { encrypt } = await import('../src/utils/cryptoVault.js');
   const users = Array.from({ length: patientCount }, (_, index) => patientBase + index);

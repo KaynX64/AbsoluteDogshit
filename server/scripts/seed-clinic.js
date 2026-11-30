@@ -1,6 +1,7 @@
 // Adds a one-time synthetic clinic walkthrough to an existing development database.
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
+import { evaluatePasswordStrength } from '../src/utils/passwordPolicy.js';
 
 const label = 'Synthetic clinic fixture';
 const patients = [
@@ -36,7 +37,7 @@ const formulary = [
 
 async function insertPatient(db, patient, passwordHash, encrypt) {
   const [{ insertId: id }] = await db.execute(
-    'INSERT INTO USERS (email, password_hash, first_name, last_name, is_demo_account) VALUES (?, ?, ?, ?, TRUE)',
+    'INSERT INTO USERS (email, password_hash, first_name, last_name) VALUES (?, ?, ?, ?)',
     [patient.email, passwordHash, patient.name, 'Synthetic Clinic Demo'],
   );
   const [{ affectedRows }] = await db.execute(
@@ -132,7 +133,7 @@ async function seedClinic(db, passwordHash, helpers) {
   const staff = Object.fromEntries(staffRows.filter(row => staffRoles[row.email] === row.code)
     .map(row => [row.code, row.user_id]));
   if (Object.keys(staff).length !== Object.keys(staffRoles).length) {
-    throw new Error('The active demo doctor, dentist and nurse accounts from schema.sql are required.');
+    throw new Error('The active fixture doctor, dentist and nurse accounts from seedData.sql are required.');
   }
 
   const [existing] = await db.query('SELECT email, last_name FROM USERS WHERE email IN (?)', [patients.map(patient => patient.email)]);
@@ -163,8 +164,11 @@ if (!process.argv.includes('--development-fixture') || process.env.NODE_ENV === 
     const { encrypt } = await import('../src/utils/cryptoVault.js');
     const { reserveQueueTicket } = await import('../src/appointments/queueTickets.js');
     const { VITAL_RULES, formatTriageNote } = await import('../src/appointments/vitals.js');
-    // Reuse the documented password from schema.sql for these synthetic patient accounts.
-    const passwordHash = await bcrypt.hash('Password123!', 10);
+    const password = process.env.CLINIC_FIXTURE_PASSWORD;
+    if (!password || !evaluatePasswordStrength(password).isValid || bcrypt.truncates(password)) {
+      throw new Error('Set CLINIC_FIXTURE_PASSWORD to a development password that meets the account password requirements and fits within 72 bytes.');
+    }
+    const passwordHash = await bcrypt.hash(password, 10);
     const inserted = await inTransaction(db => seedClinic(db, passwordHash, { encrypt, reserveQueueTicket, VITAL_RULES, formatTriageNote }),
       { readCommitted: true, retries: 2 });
     console.log(inserted

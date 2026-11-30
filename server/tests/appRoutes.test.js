@@ -135,7 +135,7 @@ test('mobile Google login verifies the token audience and workspace before linki
   };
   assert.equal(await bindGoogleAccount(connection, identity), null);
   const normal = { user_id: 21, email: identity.email, google_subject: null, is_active: 1, deleted_at: null };
-  for (const change of [{ is_demo_account: 1 }, { is_active: 0 }, { deleted_at: new Date() }, { google_subject: 'other' }, { email: 'psu.usér@psu.edu.ph' }]) {
+  for (const change of [{ is_active: 0 }, { deleted_at: new Date() }, { google_subject: 'other' }, { email: 'psu.usér@psu.edu.ph' }]) {
     user = { ...normal, ...change };
     assert.equal(await bindGoogleAccount(connection, identity), null);
   }
@@ -172,59 +172,7 @@ test('mobile Google login verifies the token audience and workspace before linki
   assert.equal((await unavailable.json()).token, undefined);
 });
 
-test('mobile synthetics sign-in accepts seeded users only on an opted-in development server', async t => {
-  const keys = ['NODE_ENV', 'ALLOW_MOBILE_DEMO_LOGIN', 'DB_HOST'];
-  const original = keys.map(key => process.env[key]);
-  t.after(() => keys.forEach((key, i) => {
-    if (original[i] === undefined) delete process.env[key];
-    else process.env[key] = original[i];
-  }));
-  const { mobileDemoLoginEnabled } = await import('../src/auth/loginPolicy.js');
-  Object.assign(process.env, { NODE_ENV: 'production', ALLOW_MOBILE_DEMO_LOGIN: 'true', DB_HOST: '127.0.0.1' });
-  const password = 'Fixture password';
-  const email = 'student@psu.edu.ph';
-  const signIn = path => request(path, { method: 'POST', json: { email, password } });
-  const syntheticsPath = '/api/auth/mobile/synthetics';
-  assert.equal((await signIn(syntheticsPath)).status, 403);
-  process.env.NODE_ENV = 'development';
-  assert.equal((await signIn('/api/auth/mobile/demo')).status, 404);
-  assert.equal(mobileDemoLoginEnabled({ ...process.env, DB_HOST: 'shared-mysql' }), false);
-  const user = { user_id: 21, email, password_hash: await bcrypt.hash(password, 4), is_active: 1, deleted_at: null, is_demo_account: 0 };
-  t.mock.method(pool, 'query', async sql => {
-    if (sql.startsWith('SELECT is_active,deleted_at,is_qualified_responder')) return [[]];
-    return sql.includes('FROM USERS') ? [[user]] : [[{ code: 'STUDENT' }]];
-  });
-  assert.equal((await signIn(syntheticsPath)).status, 401);
-  assert.equal((await signIn('/api/auth/login')).status, 403);
-  user.is_demo_account = 1;
-  t.mock.method(pool, 'getConnection', async () => ({
-    async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
-    async query(sql) {
-      if (sql.includes('SELECT last_entry_hash')) return [[{ last_entry_hash: '0'.repeat(64) }]];
-      return [{ insertId: 1 }];
-    },
-  }));
-  const demo = await signIn(syntheticsPath);
-  assert.equal(demo.status, 200);
-  const { token, auth_method } = await demo.json();
-  assert.equal(auth_method, 'mobile_demo');
-  assert.equal(jwt.verify(token, process.env.JWT_SECRET).auth_method, 'mobile_demo');
-  process.env.ALLOW_MOBILE_DEMO_LOGIN = 'false';
-  assert.equal((await signIn(syntheticsPath)).status, 403);
-  const disabled = await request('/api/profile/me', { headers: { authorization: `Bearer ${token}` } });
-  assert.equal(disabled.status, 401);
-});
-
-// Verify the mobile password route serves real accounts and leaves seeded ones behind the demo gate.
-test('mobile password sign-in accepts an active account and keeps seeded accounts behind the demo gate', async t => {
-  const keys = ['NODE_ENV', 'ALLOW_MOBILE_DEMO_LOGIN', 'DB_HOST'];
-  const original = keys.map(key => process.env[key]);
-  t.after(() => keys.forEach((key, i) => {
-    if (original[i] === undefined) delete process.env[key];
-    else process.env[key] = original[i];
-  }));
-  Object.assign(process.env, { NODE_ENV: 'production', ALLOW_MOBILE_DEMO_LOGIN: 'false', DB_HOST: '127.0.0.1' });
-
+test('mobile and desktop sign-in share account eligibility and issue channel-specific sessions', async t => {
   const password = 'Fixture password 1!';
   const email = 'psu.student@psu.edu.ph';
   const passwordPath = '/api/auth/mobile/password';
@@ -232,13 +180,16 @@ test('mobile password sign-in accepts an active account and keeps seeded account
   let user = {
     user_id: 21, email, first_name: 'Fixture', last_name: 'Student',
     password_hash: await bcrypt.hash(password, 4), is_active: 1, deleted_at: null,
-    is_demo_account: 0, google_subject: null, theme_mode: null, theme_preset: null,
+    theme_mode: null, theme_preset: null,
   };
   let roleRows = [{ code: 'STUDENT' }];
   t.mock.method(pool, 'query', async sql => {
     if (sql.includes('is_qualified_responder')) return [[]];
     if (sql.includes('SELECT is_active, deleted_at')) return [[{ is_active: 1 }]];
-    if (sql.includes('FROM USERS')) return [[user]];
+    if (sql.includes('FROM USERS')) {
+      assert.doesNotMatch(sql, /is_demo_account/);
+      return [[user]];
+    }
     if (sql.includes('FROM ROLES')) return [roleRows];
     return [[]];
   });
@@ -270,23 +221,27 @@ test('mobile password sign-in accepts an active account and keeps seeded account
   // Reset the per-IP attempt counter so the remaining eligibility checks stay below the limit.
   assert.equal((await signIn()).status, 200);
 
-  user = { ...user, is_demo_account: 1 };
-  assert.equal((await signIn()).status, 401);
+  const credentials = { email, password };
+  const desktopSignIn = () => request('/api/auth/login', { method: 'POST', json: credentials });
+  assert.equal((await desktopSignIn()).status, 403);
+  roleRows = [{ code: 'NURSE' }];
+  const desktop = await desktopSignIn();
+  assert.equal(desktop.status, 200);
+  assert.equal((await desktop.json()).auth_method, 'desktop_password');
 
-  user = { ...user, is_demo_account: 0, is_active: 0 };
+  user = { ...user, is_active: 0 };
   assert.equal((await signIn()).status, 403);
-
-  user = { ...user, is_active: 1 };
+  user = { ...user, is_active: 1, deleted_at: new Date() };
+  assert.equal((await signIn()).status, 403);
+  user = { ...user, deleted_at: null };
   roleRows = [];
   assert.equal((await signIn()).status, 403);
 
-  // The same form keeps serving an opted-in seeded account on a development server.
-  Object.assign(process.env, { NODE_ENV: 'development', ALLOW_MOBILE_DEMO_LOGIN: 'true' });
-  user = { ...user, is_demo_account: 1 };
-  roleRows = [{ code: 'STUDENT' }];
-  const seeded = await signIn();
-  assert.equal(seeded.status, 200);
-  assert.equal((await seeded.json()).auth_method, 'mobile_demo');
+  assert.equal((await request('/api/auth/mobile/synthetics', { method: 'POST', json: credentials })).status, 404);
+  for (const auth_method of ['desktop_demo', 'mobile_demo']) {
+    const token = jwt.sign({ ...decoded, auth_method }, process.env.JWT_SECRET);
+    assert.equal((await request('/api/profile/me', { headers: { authorization: `Bearer ${token}` } })).status, 401);
+  }
 });
 
 test('Socket.IO rejects legacy sessions, unknown methods and attachment tokens', { timeout: 5000 }, async t => {

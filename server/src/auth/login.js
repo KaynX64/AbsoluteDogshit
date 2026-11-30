@@ -13,7 +13,7 @@ import crypto from 'crypto';
 import { resolveAdminPermissions } from '../middleware/rbac.js';
 import { THEME_MODES, THEME_PRESETS } from '../config/themePreferences.js';
 import { loginRoles } from './loginRoles.js';
-import { SESSION_PURPOSE, mobileDemoLoginEnabled } from './loginPolicy.js';
+import { SESSION_PURPOSE } from './loginPolicy.js';
 
 const DESKTOP_ROLES = new Set(['NURSE', 'DOCTOR', 'DENTIST', 'ADMIN', 'EMERGENCY_RESPONDER']);
 
@@ -129,28 +129,15 @@ async function clearLoginAttempts(ip) {
 // LOGIN
 // ─────────────────────────────────────────────────────────────────────────
 export function loginUser(req, res) {
-  return loginWithPassword(req, res, 'desktop');
+  return loginWithPassword(req, res, 'desktop_password');
 }
 
-// Send opted-in mobile demo sign-ins through the shared password check for seeded accounts.
-export function loginMobileDemo(req, res) {
-  if (!mobileDemoLoginEnabled()) {
-    return res.status(403).json({ error: 'Demo sign-in is disabled. Use your PSU Google account.' });
-  }
-  return loginWithPassword(req, res, 'mobile_demo');
-}
-
-// Mobile password sign-in for an active HealthLink account. Seeded accounts still need the demo opt-in.
 export function loginMobilePassword(req, res) {
   return loginWithPassword(req, res, 'mobile_password');
 }
 
-// Check the password for the selected sign-in route using a dummy hash for ineligible accounts.
-// The channel decides which account kinds may use this route and which session method is issued.
-async function loginWithPassword(req, res, channel) {
+async function loginWithPassword(req, res, authMethod) {
   const { email, password } = req.body ?? {};
-  const demoOnly = channel === 'mobile_demo';
-  const mobile = channel !== 'desktop';
 
   if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
@@ -160,22 +147,19 @@ async function loginWithPassword(req, res, channel) {
 
   try {
     const [users] = await pool.query(
-      `SELECT user_id, email, first_name, last_name, password_hash, is_demo_account,
+      `SELECT user_id, email, first_name, last_name, password_hash,
               is_active, deleted_at, theme_mode, theme_preset FROM USERS WHERE email = ?`,
       [normalizedEmail]
     );
 
     const [user] = users;
     const canUsePassword = user?.email.toLowerCase() === normalizedEmail &&
-      (user.is_demo_account ? mobileDemoLoginEnabled() : !demoOnly);
+      !user.password_hash.startsWith('disabled-');
     const isMatch = await bcrypt.compare(password, canUsePassword ? user.password_hash : DUMMY_HASH);
     if (!canUsePassword || !isMatch) {
       return res.status(401).json({ error: 'Incorrect institutional email or password.' });
     }
 
-    const authMethod = user.is_demo_account
-      ? (mobile ? 'mobile_demo' : 'desktop_demo')
-      : (mobile ? 'mobile_password' : 'desktop_password');
     return await completeLogin(req, res, user, authMethod);
   } catch (error) {
     console.error('[Password Login Error]:', error.code || error.name);
@@ -207,8 +191,8 @@ export async function completeLogin(req, res, user, authMethod, verifiedRoles) {
     });
   }
 
-  if (authMethod.startsWith('desktop_') && !roleCodes.some(role => DESKTOP_ROLES.has(role))) {
-    return res.status(403).json({ error: 'Use your PSU Google account to sign in on mobile.' });
+  if (authMethod === 'desktop_password' && !roleCodes.some(role => DESKTOP_ROLES.has(role))) {
+    return res.status(403).json({ error: 'Use the mobile app to sign in with your HealthLink password or PSU Google account.' });
   }
 
   // ── Admin archetype permissions (additive — ADMIN accounts only) ──────

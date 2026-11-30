@@ -25,8 +25,9 @@ import appointmentReminderLeadTime from './migrations/018-appointment-reminder-l
 import mobileGoogleSignIn from './migrations/019-mobile-google-sign-in.js';
 
 import reviewDemoAccounts from './migrations/020-review-demo-accounts.js';
+import removeDemoAccounts from './migrations/021-remove-demo-account-flag.js';
 
-const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts];
+const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts];
 const requiredTables = [
   'USERS', 'ROLES', 'USER_ROLES', 'STAFF_PROFILES', 'HEALTH_PROFILES', 'EMERGENCY_ALERTS',
   'PRESCRIPTIONS', 'PRESCRIPTION_ITEMS', 'INVENTORY_LOGS', 'MEDICAL_CLEARANCES', 'AUDIT_LOGS', 'APPOINTMENTS',

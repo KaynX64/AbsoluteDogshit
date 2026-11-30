@@ -368,9 +368,9 @@ const handleChangePassword = async (e: React.FormEvent) => {
         <TitleBar />
         <LoginScreen
           email={email}
-          setEmail={setEmail}
+          setEmail={(value) => { setEmail(value); setError(''); }}
           password={password}
-          setPassword={setPassword}
+          setPassword={(value) => { setPassword(value); setError(''); }}
           error={error}
           onSubmit={handleLogin}
         />

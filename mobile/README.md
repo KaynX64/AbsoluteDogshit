@@ -58,9 +58,9 @@ Run `flutter run --dart-define=API_BASE_URL=https://127.0.0.1:5000` from `mobile
 
 Use the [OAuth preflight](../docs/agent-guidance/MOBILE-OAUTH-PREFLIGHT.md) to check the toolchain, active build and API configuration when sign-in fails.
 
-Select **Sign in with Google** below the password form. Google sign-in requires a verified `@psu.edu.ph` Workspace account with an active HealthLink record and an assigned role. Create the HealthLink record in desktop **User Management** with the person's primary PSU email. The first successful Google sign-in binds the existing record to the Google account ID. Subsequent sign-ins require both that same ID and the matching current email. Deploy the [server and migrations through 020](../server/docs/migrations/MIGRATION-PLAN.md#fresh-and-existing-databases) first. On restart, the app checks the saved session with the API before opening the portal. If the API is unavailable, **Retry** keeps the saved session.
+Select **Sign in with Google** below the password form. Google sign-in requires a verified `@psu.edu.ph` Workspace account with an active HealthLink record and an assigned role. Create the HealthLink record in desktop **User Management** with the person's primary PSU email. The first successful Google sign-in binds the existing record to the Google account ID. Subsequent sign-ins require both that same ID and the matching current email. Deploy the [server and migrations through 021](../server/docs/migrations/MIGRATION-PLAN.md#fresh-and-existing-databases) first. On restart, the app checks the saved session with the API before opening the portal. If the API is unavailable, **Retry** keeps the saved session.
 
-The email and password form accepts the HealthLink password of any active account, including PSU accounts that also use Google. Administrators set that password when creating or resetting the account. Seeded accounts still need the development opt-in described under [Seeded accounts](#seeded-accounts).
+The email and password form accepts the HealthLink password of any active account, including PSU accounts that also use Google. Administrators set that password when creating or resetting the account.
 
 1. In the deployment's Google Cloud project, register a **Web application** OAuth client, then set its client ID as `GOOGLE_OAUTH_CLIENT_ID` in `server/.env`. Restart the API after saving the value. Use the campus-approved Workspace account and consent configuration. [Google OAuth client setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
 2. Register an **Android** OAuth client in the same project for `com.psu.valetudo.mobile` and the [SHA-1 fingerprint for the installed build](#find-the-android-signing-fingerprint). [Flutter Android integration](https://pub.dev/packages/google_sign_in_android#integration)
@@ -90,11 +90,9 @@ keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias and
     Select-String 'SHA1:'
 ```
 
-### Seeded accounts
+### Development sign-in
 
-Use a synthetic development database on a loopback DB host. Set `NODE_ENV=development` and `ALLOW_MOBILE_DEMO_LOGIN=true` in `server/.env`, then restart the API. In any mobile build mode, enter a seeded email such as `student@psu.edu.ph` and its [seed password](../server/schema.sql), then tap **Sign in**. The API checks that the account is marked as synthetic.
-
-Ship the server and mobile updates together. The password form now sends requests to `POST /api/auth/mobile/password`, which serves real and, on this opted-in server, seeded accounts. `POST /api/auth/mobile/synthetics` remains for older app builds.
+Load the [synthetic development fixture](../README.md#synthetic-clinic-data) with a development password to test password sign-in locally. On upgrade, use a mobile build that sends password sign-in to `POST /api/auth/mobile/password`. Sessions issued by the former demo sign-in require signing in again.
 
 With the Android Google configuration above, you can try both options on an Android emulator.
 
@@ -152,7 +150,7 @@ To end your session, choose **Sign out of portal** in the patient Profile tab or
 
 Under **Appearance**, choose **Light** or **Dark**, then a named **LeoVital**, **Blossom**, or **Sunrise** palette shown as two overlapping color circles, matching desktop. The drawer and app update immediately, including when switching modes while the drawer stays open. The drawer shows account-save status and offers **Retry saving** when needed. Choices scroll on small screens or with enlarged text.
 
-**Change password** opens the existing HealthLink password form for the account's local credentials. Back returns to the drawer. Use your current HealthLink password and confirm the new one. After a successful change, sign in again with your PSU Google account or, for a seeded account, with the updated password on the synthetic server.
+**Change password** opens the existing HealthLink password form for the account's local credentials. Back returns to the drawer. Use your current HealthLink password and confirm the new one. After a successful change, sign in again with your updated HealthLink password or your PSU Google account.
 
 Appearance saves to the signed-in account using the same preferences as desktop. Pending saves remain cached for that account and retry when connectivity returns or the app resumes. Saved selections survive restarts. Sign-in uses the default appearance, and the app checks for desktop changes on resume or reconnect.
 

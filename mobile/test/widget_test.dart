@@ -113,54 +113,53 @@ void main() {
     expect(tester.widget<OutlinedButton>(googleSignIn).onPressed, isNotNull);
   });
 
-  testWidgets('A password signs in real and seeded accounts with the method the server returned', (
+  testWidgets('Password sign-in stores the session method returned by the API', (
     tester,
   ) async {
-    for (final method in ['mobile_password', 'mobile_demo']) {
-      const storage = FlutterSecureStorage();
-      FlutterSecureStorage.setMockInitialValues({});
-      var signedIn = false;
-      final client = MockClient((request) async {
-        if (request.url.path != '/api/auth/mobile/password') {
-          return http.Response('{}', 200);
-        }
-        signedIn = true;
-        return http.Response(
-          '{"token":"$method-session","auth_method":"$method","user":'
-          '{"user_id":42,"email":"psu.student@psu.edu.ph",'
-          '"first_name":"Psu","last_name":"Student","roles":["STUDENT"],'
-          '"is_qualified_responder":false}}',
-          200,
-        );
-      });
-      final controller = AccountThemeController(
-        storage: storage,
-        client: client,
+    const method = 'mobile_password';
+    const storage = FlutterSecureStorage();
+    FlutterSecureStorage.setMockInitialValues({});
+    var signedIn = false;
+    final client = MockClient((request) async {
+      if (request.url.path != '/api/auth/mobile/password') {
+        return http.Response('{}', 200);
+      }
+      signedIn = true;
+      return http.Response(
+        '{"token":"$method-session","auth_method":"$method","user":'
+        '{"user_id":42,"email":"psu.student@psu.edu.ph",'
+        '"first_name":"Psu","last_name":"Student","roles":["STUDENT"],'
+        '"is_qualified_responder":false}}',
+        200,
       );
-      addTearDown(controller.dispose);
-      addTearDown(EmergencyAlertService().endSession);
-      await tester.pumpWidget(
-        ValetudoMobileApp(
-          themeController: controller,
-          home: LoginScreen(client: client),
-        ),
-      );
-      final fields = find.byType(TextFormField);
-      await tester.enterText(fields.first, 'psu.student@psu.edu.ph');
-      await tester.enterText(fields.last, 'Fixture password 1!');
-      final signIn = find.widgetWithText(ElevatedButton, 'Sign in');
-      await tester.ensureVisible(signIn);
-      await tester.tap(signIn);
-      await tester.pumpAndSettle();
+    });
+    final controller = AccountThemeController(
+      storage: storage,
+      client: client,
+    );
+    addTearDown(controller.dispose);
+    addTearDown(EmergencyAlertService().endSession);
+    await tester.pumpWidget(
+      ValetudoMobileApp(
+        themeController: controller,
+        home: LoginScreen(client: client),
+      ),
+    );
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.first, 'psu.student@psu.edu.ph');
+    await tester.enterText(fields.last, 'Fixture password 1!');
+    final signIn = find.widgetWithText(ElevatedButton, 'Sign in');
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await tester.pumpAndSettle();
 
-      expect(signedIn, isTrue);
-      expect(find.byType(PatientPortalScreen), findsOneWidget);
-      final saved = jsonDecode((await storage.read(key: 'user_data'))!) as Map;
-      expect(saved['auth_method'], method);
-      expect(await storage.read(key: 'jwt_token'), '$method-session');
-      EmergencyAlertService().endSession();
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
+    expect(signedIn, isTrue);
+    expect(find.byType(PatientPortalScreen), findsOneWidget);
+    final saved = jsonDecode((await storage.read(key: 'user_data'))!) as Map;
+    expect(saved['auth_method'], method);
+    expect(await storage.read(key: 'jwt_token'), '$method-session');
+    EmergencyAlertService().endSession();
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('Google cancellation and retry work with empty password fields', (
@@ -314,19 +313,19 @@ void main() {
   });
 
   testWidgets(
-    'Restores a server-validated seeded session without a build flag',
+    'Restores a server-validated password session',
     (tester) async {
       const storage = FlutterSecureStorage();
       FlutterSecureStorage.setMockInitialValues({
-        'jwt_token': 'seeded-session',
+        'jwt_token': 'password-session',
         'user_data':
-            '{"user_id":5,"roles":["STUDENT"],"auth_method":"mobile_demo"}',
+            '{"user_id":5,"roles":["STUDENT"],"auth_method":"mobile_password"}',
       });
       final client = MockClient((request) async {
         expect(request.url.path, '/api/auth/mobile/session');
-        expect(request.headers['Authorization'], 'Bearer seeded-session');
+        expect(request.headers['Authorization'], 'Bearer password-session');
         return http.Response(
-          '{"user_id":5,"roles":["FACULTY"],"auth_method":"mobile_demo","is_qualified_responder":false}',
+          '{"user_id":5,"roles":["FACULTY"],"auth_method":"mobile_password","is_qualified_responder":false}',
           200,
         );
       });
@@ -348,7 +347,7 @@ void main() {
       );
       expect(portal.user['roles'], ['FACULTY']);
       expect(controller.isBound, isTrue);
-      expect(await storage.read(key: 'jwt_token'), 'seeded-session');
+      expect(await storage.read(key: 'jwt_token'), 'password-session');
       EmergencyAlertService().endSession();
       await tester.pumpWidget(const SizedBox.shrink());
     },

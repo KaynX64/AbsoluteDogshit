@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type PointerEvent } from 'react';
+import { useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import Icon from '../shared/ui/Icon';
 import ThemedLogo from '../shared/ui/ThemedLogo';
 
@@ -18,11 +18,13 @@ const DEV_ACCOUNTS = [
   { email: 'admin@psu.edu.ph',     label: 'System admin',   icon: 'admin_panel_settings' },
   { email: 'responder@psu.edu.ph', label: 'SOS responder',  icon: 'emergency' },
 ];
+const DEV_FIXTURE_PASSWORD = 'Password123!';
 
 export default function LoginScreen({ email, setEmail, password, setPassword, error, onSubmit }: LoginScreenProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [revealPassword, setRevealPassword] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
 
   const errorId = 'login-error';
   const emailId = 'login-email';
@@ -46,6 +48,13 @@ export default function LoginScreen({ email, setEmail, password, setPassword, er
       // The screen unmounts on success; this only matters for failed attempts.
       setIsSubmitting(false);
     }
+  };
+
+  const selectDevAccount = (accountEmail: string) => {
+    setEmail(accountEmail);
+    setPassword(DEV_FIXTURE_PASSWORD);
+    setRevealPassword(false);
+    passwordInput.current?.focus();
   };
 
   return (
@@ -218,6 +227,7 @@ export default function LoginScreen({ email, setEmail, password, setPassword, er
                 <div className="login-input-wrap">
                   <input
                     id={passwordId}
+                    ref={passwordInput}
                     type={revealPassword ? 'text' : 'password'}
                     className="login-input login-input--password"
                     placeholder="Enter your password"
@@ -280,14 +290,16 @@ export default function LoginScreen({ email, setEmail, password, setPassword, er
 
           {import.meta.env.DEV && (
             <div className="login-dev">
-              <p className="login-dev-label">Dev quick sign-in</p>
+              <p className="login-dev-label">Development accounts</p>
+              <p className="login-dev-help">Uses the shared password from seedData.sql.</p>
               <div className="login-dev-grid">
                 {DEV_ACCOUNTS.map((account) => (
                   <button
                     key={account.email}
                     type="button"
                     className="login-dev-chip"
-                    onClick={() => { setEmail(account.email); setPassword('Password123!'); }}
+                    disabled={isSubmitting}
+                    onClick={() => selectDevAccount(account.email)}
                   >
                     <Icon name={account.icon} size={15} tone="inherit" />
                     {account.label}

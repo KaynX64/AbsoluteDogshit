@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { loadDevelopmentFixture } from '../scripts/load-development-fixture.js';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { setImmediate, setTimeout } from 'node:timers/promises';
@@ -41,8 +41,7 @@ async function fixture(t, connectionLimit = 10) {
       await admin.end();
     }
   });
-  const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
-  await admin.query(schema.replaceAll('`valetudo_healthlink`', '`' + database + '`'));
+  await loadDevelopmentFixture(admin, database);
   const { pool } = await import('../src/db/pool.js');
   t.mock.method(pool, 'getConnection', databasePool.getConnection.bind(databasePool));
   t.mock.method(pool, 'query', databasePool.query.bind(databasePool));

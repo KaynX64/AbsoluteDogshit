@@ -30,9 +30,9 @@ Root `package.json` only pins shared tooling (concurrently, wait-on, electron). 
 3. Create `server/certs/`, then generate the certificate and key used by the API and Electron development:
    `openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout server/certs/key.pem -out server/certs/cert.pem -subj "/CN=valetudo" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"` — append `,IP:<LAN-IP>` to the SAN list when other devices must reach the API.
 4. Provision a new, empty database with `server/schema.sql`. The script drops and recreates tables, so use `npm run migrate` from `server/` for an existing installation. See the [migration rollout guide](../../server/docs/migrations/MIGRATION-PLAN.md).
-5. From `server/`, run `npm install`, then `npm run dev`. Startup applies pending migrations before the API listens.
+5. From `server/`, run `npm install`. On a fresh database, create the [initial administrator](../../server/docs/migrations/MIGRATION-PLAN.md#initial-administrator) or load the [local development fixture](../../README.md#synthetic-clinic-data). Run `npm run dev`. Startup applies pending migrations before the API listens.
 6. From `desktop/`, set `apiBaseUrl` in `app-config.json`, run `npm install`, then `npm run dev`.
-7. From `mobile/`, run `flutter run` when the default API origin is reachable from the device. Pass `--dart-define=API_BASE_URL=…` for a different origin. Configure [PSU Google sign-in](../../mobile/README.md#psu-google-sign-in) or enable the local demo option for synthetic accounts.
+7. From `mobile/`, run `flutter run` when the default API origin is reachable from the device. Pass `--dart-define=API_BASE_URL=…` for a different origin. Sign in with a HealthLink password or configure [PSU Google sign-in](../../mobile/README.md#psu-google-sign-in).
 
 ## Command cheat sheet
 

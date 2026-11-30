@@ -11,6 +11,8 @@ npm run dev
 
 The desktop renderer connects to the API configured by `app-config.json`. Vite bakes that API URL into the renderer at build time; changing the URL for a packaged app requires rebuilding it.
 
+The **Development accounts** shortcuts fill the email and shared `Password123!` from `seedData.sql`. If you configured a different fixture password, replace the filled value before signing in. [Local fixture setup](../README.md#synthetic-clinic-data)
+
 Development startup refreshes Electron's HTTP cache before loading Vite, preventing stale cached modules from producing a blank window. Saved sessions, preferences and offline records are preserved. If an already running development window is blank, open DevTools with F12, select **Network → Disable cache**, and reload with **Ctrl+Shift+R** while DevTools is focused. Restart the desktop process to use the startup recovery after updating the code.
 
 ## Build and package

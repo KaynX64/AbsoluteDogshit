@@ -6,6 +6,7 @@
  */
 const COMMON_BLACKLIST = new Set([
   'password',
+  'password123!',
   'valetudo',
   'valetudo123',
   'psulingayen',

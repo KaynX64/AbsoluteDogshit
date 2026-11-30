@@ -17,13 +17,13 @@ import '../services/mobile_sign_in.dart';
 import '../theme/account_theme_controller.dart';
 
 enum _SignInMethod {
-  password('password', {'mobile_password', 'mobile_demo'}),
-  google('google', {'mobile_google'});
+  password('password', 'mobile_password'),
+  google('google', 'mobile_google');
 
-  const _SignInMethod(this.endpoint, this.sessionMethods);
+  const _SignInMethod(this.endpoint, this.sessionMethod);
 
   final String endpoint;
-  final Set<String> sessionMethods;
+  final String sessionMethod;
 }
 
 class LoginScreen extends StatefulWidget {
@@ -119,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
           data['user'] is! Map<String, dynamic> ||
           data['token'] is! String ||
           (data['token'] as String).isEmpty ||
-          !method.sessionMethods.contains(data['auth_method'])) {
+          data['auth_method'] != method.sessionMethod) {
         throw const FormatException('Invalid sign-in response');
       }
       final user = data['user'] as Map<String, dynamic>;

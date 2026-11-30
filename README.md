@@ -248,7 +248,7 @@ docker compose up -d
 if (-not (Test-Path server/.env)) { Copy-Item server/.env.example server/.env }
 ```
 
-Configure `server/.env` and generate the TLS certificate. Use `server/schema.sql` for an empty database and `npm run migrate` from `server/` for an existing one. [Server bootstrap](docs/agent-guidance/AGENTS-01.md#bootstrap-a-dev-machine-order-matters) · [Migrations](server/docs/migrations/MIGRATION-PLAN.md)
+Configure `server/.env` and generate the TLS certificate. Use `server/schema.sql` for an empty database and `npm run migrate` from `server/` for an existing one. [Server bootstrap](docs/agent-guidance/AGENTS-01.md#bootstrap-a-dev-machine-order-matters) · [Initial administrator](server/docs/migrations/MIGRATION-PLAN.md#initial-administrator) · [Migrations](server/docs/migrations/MIGRATION-PLAN.md)
 
 ```powershell
 Set-Location server
@@ -311,7 +311,6 @@ The REST API is mounted under `/api`. Protected endpoints use a Bearer JWT and e
 | POST | `/api/auth/login` | Sign in with a password and an assigned desktop staff role. |
 | POST | `/api/auth/mobile/google` | Exchange a verified PSU Google ID token for a HealthLink session. |
 | POST | `/api/auth/mobile/password` | Sign in on mobile with an active account's HealthLink password. |
-| POST | `/api/auth/mobile/synthetics` | Sign in as a seeded account on an opted-in local development server. |
 | GET | `/api/appointments/slots` | Read a practitioner's availability for a clinic date. |
 | POST | `/api/appointments` | Book a consultation. |
 | POST | `/api/appointments/:id/checkin` | Check in a booked patient. |
@@ -343,9 +342,22 @@ With SMTP and `SMTP_TEST_RECIPIENTS` set in `server/.env`, run `node tests/smtp.
 
 ### Synthetic clinic data
 
-Run `npm run seed:clinic -- --development-fixture` from `server/` after provisioning the local development database with `schema.sql` and configuring `.env`. The fixture adds six patients across student, faculty, and non-teaching roles, appointments, two tickets for the seed day, medical and dental history, and inventory with low stock and near-expiry and expired lots. Repeat runs skip the fixture so changes made during testing are preserved.
+For the nine original fixture accounts with the shared password `Password123!`, load [schema.sql](server/schema.sql) into a fresh, isolated local MySQL database. Run `npm run migrate` from `server/`, then import [seedData.sql](server/seedData.sql) in that database. Migration 021 retires existing legacy credentials, so finish migrations before importing the shared-password fixture. On desktop, use `admin@psu.edu.ph`. On mobile, use `student@psu.edu.ph`.
 
-Sign in as `clinic-avery@example.invalid` for a waiting patient or `clinic-blair@example.invalid` for a dental consultation in progress. Both use the demo password documented in [schema.sql](server/schema.sql). Use the existing demo doctor, dentist, or nurse account to see the corresponding staff views. Bookings and inventory dates are relative to the database date when you first run the fixture.
+To provision or restore fixture credentials with a password of your choice, set `NODE_ENV=development` in `server/.env` and run these commands from `server/` in PowerShell 7.
+
+```powershell
+$env:CLINIC_FIXTURE_PASSWORD = Read-Host -MaskInput 'Development fixture password'
+try {
+    npm run seed:development
+} finally {
+    Remove-Item Env:CLINIC_FIXTURE_PASSWORD
+}
+```
+
+On an empty database, this loads the standard fixture with password sign-in enabled. On an existing development database, it restores sign-in for recognized unarchived fixture accounts with disabled passwords and no linked Google identity. Use `admin@psu.edu.ph` on desktop or `student@psu.edu.ph` on mobile with the password set for that account.
+
+With `CLINIC_FIXTURE_PASSWORD` set, `npm run seed:clinic -- --development-fixture` adds six patients, appointments, two live queue tickets, medical and dental history, and inventory with low stock and near-expiry and expired lots. Sign in as `clinic-avery@example.invalid` for a waiting patient or `clinic-blair@example.invalid` for a dental consultation in progress. Use a fixture doctor, dentist, or nurse account for the corresponding staff views. Bookings and inventory dates are relative to the database date on the first run.
 
 [MySQL-backed tests](server/docs/migrations/MIGRATION-PLAN.md#rehearsal-and-recovery) · [Packaged desktop checks](desktop/README.md#verification) · [Responder qualification fixture](server/docs/workflows/RESPONDER-QUALIFICATIONS.md#deployment-and-synthetic-scenarios)
 
