@@ -280,3 +280,73 @@
     margin-left: 0;
   }
 }
+.admin-password-reset__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-password-reset__controls button {
+  min-height: 42px;
+}
+
+.admin-password-reset__field {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.admin-password-reset__field button {
+  flex-shrink: 0;
+  min-width: 64px;
+}
+
+.admin-password-reset__caps-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-password-reset__requirements {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 10px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-sub);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.admin-password-reset__requirements li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.admin-password-reset__requirements [data-met="true"] {
+  color: var(--success);
+}
+
+.admin-password-reset__status {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-password-reset__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

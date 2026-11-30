@@ -11,6 +11,8 @@ npm run dev
 
 The desktop renderer connects to the API configured by `app-config.json`. Vite bakes that API URL into the renderer at build time; changing the URL for a packaged app requires rebuilding it.
 
+Development startup refreshes Electron's HTTP cache before loading Vite, preventing stale cached modules from producing a blank window. Saved sessions, preferences and offline records are preserved. If an already running development window is blank, open DevTools with F12, select **Network → Disable cache**, and reload with **Ctrl+Shift+R** while DevTools is focused. Restart the desktop process to use the startup recovery after updating the code.
+
 ## Build and package
 
 ```powershell
@@ -53,6 +55,8 @@ Super Admins can grant **Use server Terminal** when creating or editing a Limite
 In **Admin Console → Server Policy**, Super Admins can set when appointment reminders are sent and send a sample **Confirmation**, **Reminder**, or **Cancellation** email. Tests can use saved addresses, a manually entered address, or both. **Accepted by SMTP** means the mail server accepted the message for delivery. The `npm run test:layout -- --admin-only` command checks the reminder preview and test email panel with synthetic fixtures. [Server Policy guide](../server/src/config/SERVER-POLICY.md#appointment-reminders)
 
 Student, Faculty and Non-Teaching account creation includes optional sex, date of birth and emergency contact details.
+
+The account editor separates the responder and immunization panels with a 20px gap. **Password admin override** shows requirements as you type and enables **Force reset** only when all checks pass. Use **Show / Hide** beside the field to check your entry; a Caps Lock warning appears while typing with Caps Lock enabled. Reopening an account hides the password again. Temporary passwords require at least 8 characters and either 12 characters total or at least three character types (uppercase, lowercase, numbers, symbols); common passwords are rejected. Leading and trailing spaces are removed before checking and submitting. The checklist uses the API's password policy.
 
 Database Studio, account lists, Privacy & audit, and Incident Records keep their controls visible at desktop window sizes. Scroll within a table, the System tables list, or the incident list to see more records. Database Studio's pagination stays below the table.
 
