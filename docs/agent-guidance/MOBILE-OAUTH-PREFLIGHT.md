@@ -80,6 +80,6 @@ console.log(JSON.stringify({
 
 ## Verify and report
 
-Confirm the target API includes the [mobile sign-in migrations](../../mobile/README.md#psu-google-sign-in). Reload the affected API after authorized environment changes and rebuild after app configuration changes. For an end-to-end test, let the account owner complete the Google picker with their PSU Workspace account. Their HealthLink record must be active and have an assigned role. The mobile password form is reserved for synthetic development accounts.
+Confirm the target API includes the [mobile sign-in migrations](../../mobile/README.md#psu-google-sign-in). Reload the affected API after authorized environment changes and rebuild after app configuration changes. For an end-to-end test, let the account owner complete the Google picker with their PSU Workspace account. Their HealthLink record must be active and have an assigned role. The mobile password form accepts an active account's HealthLink password; seeded accounts still need the demo opt-in.
 
 Report the exact failing stage and any check that could not run. A matching client ID or healthy API is partial evidence. Keep environment values, raw Firebase configuration, tokens, credentials, signing keys and patient data out of logs and reports.

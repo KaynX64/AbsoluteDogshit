@@ -129,7 +129,7 @@ async function clearLoginAttempts(ip) {
 // LOGIN
 // ─────────────────────────────────────────────────────────────────────────
 export function loginUser(req, res) {
-  return loginWithPassword(req, res, false);
+  return loginWithPassword(req, res, 'desktop');
 }
 
 // Send opted-in mobile demo sign-ins through the shared password check for seeded accounts.
@@ -137,12 +137,20 @@ export function loginMobileDemo(req, res) {
   if (!mobileDemoLoginEnabled()) {
     return res.status(403).json({ error: 'Demo sign-in is disabled. Use your PSU Google account.' });
   }
-  return loginWithPassword(req, res, true);
+  return loginWithPassword(req, res, 'mobile_demo');
+}
+
+// Mobile password sign-in for an active HealthLink account. Seeded accounts still need the demo opt-in.
+export function loginMobilePassword(req, res) {
+  return loginWithPassword(req, res, 'mobile_password');
 }
 
 // Check the password for the selected sign-in route using a dummy hash for ineligible accounts.
-async function loginWithPassword(req, res, demoOnly) {
+// The channel decides which account kinds may use this route and which session method is issued.
+async function loginWithPassword(req, res, channel) {
   const { email, password } = req.body ?? {};
+  const demoOnly = channel === 'mobile_demo';
+  const mobile = channel !== 'desktop';
 
   if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
@@ -165,7 +173,9 @@ async function loginWithPassword(req, res, demoOnly) {
       return res.status(401).json({ error: 'Incorrect institutional email or password.' });
     }
 
-    const authMethod = demoOnly ? 'mobile_demo' : (user.is_demo_account ? 'desktop_demo' : 'desktop_password');
+    const authMethod = user.is_demo_account
+      ? (mobile ? 'mobile_demo' : 'desktop_demo')
+      : (mobile ? 'mobile_password' : 'desktop_password');
     return await completeLogin(req, res, user, authMethod);
   } catch (error) {
     console.error('[Password Login Error]:', error.code || error.name);

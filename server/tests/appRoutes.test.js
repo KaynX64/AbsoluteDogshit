@@ -215,6 +215,80 @@ test('mobile synthetics sign-in accepts seeded users only on an opted-in develop
   assert.equal(disabled.status, 401);
 });
 
+// Verify the mobile password route serves real accounts and leaves seeded ones behind the demo gate.
+test('mobile password sign-in accepts an active account and keeps seeded accounts behind the demo gate', async t => {
+  const keys = ['NODE_ENV', 'ALLOW_MOBILE_DEMO_LOGIN', 'DB_HOST'];
+  const original = keys.map(key => process.env[key]);
+  t.after(() => keys.forEach((key, i) => {
+    if (original[i] === undefined) delete process.env[key];
+    else process.env[key] = original[i];
+  }));
+  Object.assign(process.env, { NODE_ENV: 'production', ALLOW_MOBILE_DEMO_LOGIN: 'false', DB_HOST: '127.0.0.1' });
+
+  const password = 'Fixture password 1!';
+  const email = 'psu.student@psu.edu.ph';
+  const passwordPath = '/api/auth/mobile/password';
+  const signIn = (body = { email, password }) => request(passwordPath, { method: 'POST', json: body });
+  let user = {
+    user_id: 21, email, first_name: 'Fixture', last_name: 'Student',
+    password_hash: await bcrypt.hash(password, 4), is_active: 1, deleted_at: null,
+    is_demo_account: 0, google_subject: null, theme_mode: null, theme_preset: null,
+  };
+  let roleRows = [{ code: 'STUDENT' }];
+  t.mock.method(pool, 'query', async sql => {
+    if (sql.includes('is_qualified_responder')) return [[]];
+    if (sql.includes('SELECT is_active, deleted_at')) return [[{ is_active: 1 }]];
+    if (sql.includes('FROM USERS')) return [[user]];
+    if (sql.includes('FROM ROLES')) return [roleRows];
+    return [[]];
+  });
+  t.mock.method(pool, 'getConnection', async () => ({
+    async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
+    async query(sql) {
+      if (sql.includes('SELECT last_entry_hash')) return [[{ last_entry_hash: '0'.repeat(64) }]];
+      return [{ insertId: 1 }];
+    },
+  }));
+
+  const success = await signIn();
+  assert.equal(success.status, 200);
+  const session = await success.json();
+  assert.equal(session.auth_method, 'mobile_password');
+  const decoded = jwt.verify(session.token, process.env.JWT_SECRET);
+  assert.equal(decoded.purpose, 'HEALTHLINK_SESSION');
+  assert.equal(decoded.auth_method, 'mobile_password');
+  assert.deepEqual(decoded.roles, ['STUDENT']);
+
+  const validated = await request('/api/auth/mobile/session', {
+    headers: { authorization: `Bearer ${session.token}` },
+  });
+  assert.equal(validated.status, 200);
+  assert.equal((await validated.json()).auth_method, 'mobile_password');
+
+  assert.equal((await signIn({ email, password: 'Wrong password 1!' })).status, 401);
+  assert.equal((await signIn({ email: 'nobody@psu.edu.ph', password })).status, 401);
+  // Reset the per-IP attempt counter so the remaining eligibility checks stay below the limit.
+  assert.equal((await signIn()).status, 200);
+
+  user = { ...user, is_demo_account: 1 };
+  assert.equal((await signIn()).status, 401);
+
+  user = { ...user, is_demo_account: 0, is_active: 0 };
+  assert.equal((await signIn()).status, 403);
+
+  user = { ...user, is_active: 1 };
+  roleRows = [];
+  assert.equal((await signIn()).status, 403);
+
+  // The same form keeps serving an opted-in seeded account on a development server.
+  Object.assign(process.env, { NODE_ENV: 'development', ALLOW_MOBILE_DEMO_LOGIN: 'true' });
+  user = { ...user, is_demo_account: 1 };
+  roleRows = [{ code: 'STUDENT' }];
+  const seeded = await signIn();
+  assert.equal(seeded.status, 200);
+  assert.equal((await seeded.json()).auth_method, 'mobile_demo');
+});
+
 test('Socket.IO rejects legacy sessions, unknown methods and attachment tokens', { timeout: 5000 }, async t => {
   const { createServer } = await import('node:http');
   const { attachRealtime } = await import('../src/realtime/socket.js');

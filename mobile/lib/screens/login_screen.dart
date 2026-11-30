@@ -17,13 +17,13 @@ import '../services/mobile_sign_in.dart';
 import '../theme/account_theme_controller.dart';
 
 enum _SignInMethod {
-  password('synthetics', 'mobile_demo'),
-  google('google', 'mobile_google');
+  password('password', {'mobile_password', 'mobile_demo'}),
+  google('google', {'mobile_google'});
 
-  const _SignInMethod(this.endpoint, this.sessionMethod);
+  const _SignInMethod(this.endpoint, this.sessionMethods);
 
   final String endpoint;
-  final String sessionMethod;
+  final Set<String> sessionMethods;
 }
 
 class LoginScreen extends StatefulWidget {
@@ -119,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
           data['user'] is! Map<String, dynamic> ||
           data['token'] is! String ||
           (data['token'] as String).isEmpty ||
-          data['auth_method'] != method.sessionMethod) {
+          !method.sessionMethods.contains(data['auth_method'])) {
         throw const FormatException('Invalid sign-in response');
       }
       final user = data['user'] as Map<String, dynamic>;
@@ -132,7 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
         throw const FormatException('Invalid signed-in account');
       }
 
-      user['auth_method'] = method.sessionMethod;
+      user['auth_method'] = data['auth_method'];
       savingSession = true;
       // Store the token last so an interrupted write cannot restore a partial session.
       await _storage.delete(key: 'jwt_token');

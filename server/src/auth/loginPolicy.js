@@ -13,5 +13,6 @@ export const SESSION_PURPOSE = 'HEALTHLINK_SESSION';
 export function sessionAuthenticationAllowed(user) {
   if (user?.purpose !== SESSION_PURPOSE) return false;
   if (user.auth_method === 'mobile_demo' || user.auth_method === 'desktop_demo') return mobileDemoLoginEnabled();
-  return user.auth_method === 'mobile_google' || user.auth_method === 'desktop_password';
+  return user.auth_method === 'mobile_google' || user.auth_method === 'mobile_password' ||
+    user.auth_method === 'desktop_password';
 }

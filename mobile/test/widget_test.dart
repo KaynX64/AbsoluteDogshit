@@ -55,7 +55,7 @@ void main() {
     );
   });
 
-  testWidgets('Validates and submits seeded credentials to synthetics', (
+  testWidgets('Validates and submits credentials to the mobile password route', (
     tester,
   ) async {
     final response = Completer<http.Response>();
@@ -90,7 +90,7 @@ void main() {
     await tester.tap(passwordSignIn);
     await tester.pump();
     expect(requests.single.method, 'POST');
-    expect(requests.single.url.path, '/api/auth/mobile/synthetics');
+    expect(requests.single.url.path, '/api/auth/mobile/password');
     expect(jsonDecode(requests.single.body), {
       'email': 'student@psu.edu.ph',
       'password': ' test password ',
@@ -111,6 +111,56 @@ void main() {
     expect(find.text('Incorrect credentials.'), findsOneWidget);
     expect(tester.widget<ElevatedButton>(passwordSignIn).onPressed, isNotNull);
     expect(tester.widget<OutlinedButton>(googleSignIn).onPressed, isNotNull);
+  });
+
+  testWidgets('A password signs in real and seeded accounts with the method the server returned', (
+    tester,
+  ) async {
+    for (final method in ['mobile_password', 'mobile_demo']) {
+      const storage = FlutterSecureStorage();
+      FlutterSecureStorage.setMockInitialValues({});
+      var signedIn = false;
+      final client = MockClient((request) async {
+        if (request.url.path != '/api/auth/mobile/password') {
+          return http.Response('{}', 200);
+        }
+        signedIn = true;
+        return http.Response(
+          '{"token":"$method-session","auth_method":"$method","user":'
+          '{"user_id":42,"email":"psu.student@psu.edu.ph",'
+          '"first_name":"Psu","last_name":"Student","roles":["STUDENT"],'
+          '"is_qualified_responder":false}}',
+          200,
+        );
+      });
+      final controller = AccountThemeController(
+        storage: storage,
+        client: client,
+      );
+      addTearDown(controller.dispose);
+      addTearDown(EmergencyAlertService().endSession);
+      await tester.pumpWidget(
+        ValetudoMobileApp(
+          themeController: controller,
+          home: LoginScreen(client: client),
+        ),
+      );
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.first, 'psu.student@psu.edu.ph');
+      await tester.enterText(fields.last, 'Fixture password 1!');
+      final signIn = find.widgetWithText(ElevatedButton, 'Sign in');
+      await tester.ensureVisible(signIn);
+      await tester.tap(signIn);
+      await tester.pumpAndSettle();
+
+      expect(signedIn, isTrue);
+      expect(find.byType(PatientPortalScreen), findsOneWidget);
+      final saved = jsonDecode((await storage.read(key: 'user_data'))!) as Map;
+      expect(saved['auth_method'], method);
+      expect(await storage.read(key: 'jwt_token'), '$method-session');
+      EmergencyAlertService().endSession();
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('Google cancellation and retry work with empty password fields', (

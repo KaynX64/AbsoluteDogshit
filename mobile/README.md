@@ -60,6 +60,8 @@ Use the [OAuth preflight](../docs/agent-guidance/MOBILE-OAUTH-PREFLIGHT.md) to c
 
 Select **Sign in with Google** below the password form. Google sign-in requires a verified `@psu.edu.ph` Workspace account with an active HealthLink record and an assigned role. Create the HealthLink record in desktop **User Management** with the person's primary PSU email. The first successful Google sign-in binds the existing record to the Google account ID. Subsequent sign-ins require both that same ID and the matching current email. Deploy the [server and migrations through 020](../server/docs/migrations/MIGRATION-PLAN.md#fresh-and-existing-databases) first. On restart, the app checks the saved session with the API before opening the portal. If the API is unavailable, **Retry** keeps the saved session.
 
+The email and password form accepts the HealthLink password of any active account, including PSU accounts that also use Google. Administrators set that password when creating or resetting the account. Seeded accounts still need the development opt-in described under [Seeded accounts](#seeded-accounts).
+
 1. In the deployment's Google Cloud project, register a **Web application** OAuth client, then set its client ID as `GOOGLE_OAUTH_CLIENT_ID` in `server/.env`. Restart the API after saving the value. Use the campus-approved Workspace account and consent configuration. [Google OAuth client setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
 2. Register an **Android** OAuth client in the same project for `com.psu.valetudo.mobile` and the [SHA-1 fingerprint for the installed build](#find-the-android-signing-fingerprint). [Flutter Android integration](https://pub.dev/packages/google_sign_in_android#integration)
 3. For Android, download an updated Firebase `google-services.json` after enabling Google sign-in and registering the signing SHA-1, then place it in `android/app/`. Android builds read the Web OAuth client ID from the `oauth_client` entry with `client_type: 3` for this package. Use that same ID in `server/.env`. The Flutter flag `--dart-define=GOOGLE_OAUTH_CLIENT_ID=…` can override the ID from the file. [Firebase Android setup](https://firebase.google.com/docs/auth/android/google-signin)
@@ -92,7 +94,7 @@ keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias and
 
 Use a synthetic development database on a loopback DB host. Set `NODE_ENV=development` and `ALLOW_MOBILE_DEMO_LOGIN=true` in `server/.env`, then restart the API. In any mobile build mode, enter a seeded email such as `student@psu.edu.ph` and its [seed password](../server/schema.sql), then tap **Sign in**. The API checks that the account is marked as synthetic.
 
-Ship the server and mobile updates together. The password form now sends requests to `POST /api/auth/mobile/synthetics`. Older app builds use the previous path and need the updated app for new seeded sign-ins.
+Ship the server and mobile updates together. The password form now sends requests to `POST /api/auth/mobile/password`, which serves real and, on this opted-in server, seeded accounts. `POST /api/auth/mobile/synthetics` remains for older app builds.
 
 With the Android Google configuration above, you can try both options on an Android emulator.
 

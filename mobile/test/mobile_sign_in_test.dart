@@ -61,4 +61,12 @@ void main() {
     expect(picker.starts, 2);
     expect(picker.signOuts, 3);
   });
+
+  test('Saved mobile sessions keep the supported sign-in methods', () {
+    expect(MobileSignIn.acceptsSavedSession('mobile_google'), isTrue);
+    expect(MobileSignIn.acceptsSavedSession('mobile_password'), isTrue);
+    expect(MobileSignIn.acceptsSavedSession('mobile_demo'), isTrue);
+    expect(MobileSignIn.acceptsSavedSession('desktop_password'), isFalse);
+    expect(MobileSignIn.acceptsSavedSession(null), isFalse);
+  });
 }

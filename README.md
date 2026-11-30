@@ -310,6 +310,7 @@ The REST API is mounted under `/api`. Protected endpoints use a Bearer JWT and e
 | GET | `/api/ping` | Check whether the listener is reachable. |
 | POST | `/api/auth/login` | Sign in with a password and an assigned desktop staff role. |
 | POST | `/api/auth/mobile/google` | Exchange a verified PSU Google ID token for a HealthLink session. |
+| POST | `/api/auth/mobile/password` | Sign in on mobile with an active account's HealthLink password. |
 | POST | `/api/auth/mobile/synthetics` | Sign in as a seeded account on an opted-in local development server. |
 | GET | `/api/appointments/slots` | Read a practitioner's availability for a clinic date. |
 | POST | `/api/appointments` | Book a consultation. |

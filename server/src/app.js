@@ -2,7 +2,7 @@
 
 import express from 'express';
 import cors from 'cors';
-import { loginMobileDemo, loginUser, loginRateLimit } from './auth/login.js';
+import { loginMobileDemo, loginMobilePassword, loginUser, loginRateLimit } from './auth/login.js';
 import { loginMobileGoogle } from './auth/oauth/googleLogin.js';
 import { mobileSession } from './auth/mobileSession.js';
 import { authenticateToken } from './auth/middleware.js';
@@ -122,6 +122,7 @@ export function mountApiRoutes(app, io, { restart, readAnalyticsSnapshot } = {})
   app.post('/api/auth/mobile/google', loginRateLimit, loginMobileGoogle);
   app.get('/api/auth/mobile/session', authenticateToken, mobileSession);
   app.post('/api/auth/mobile/synthetics', loginRateLimit, loginMobileDemo);
+  app.post('/api/auth/mobile/password', loginRateLimit, loginMobilePassword);
   // Pass the logout request and realtime server to the session handler.
   app.post('/api/auth/logout', authenticateToken, (req, res) => logoutUser(req, res, io));
   // Pass the password change and realtime server to the credential handler.

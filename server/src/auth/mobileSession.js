@@ -6,7 +6,7 @@ import { loginRoles } from './loginRoles.js';
 export async function mobileSession(req, res) {
   res.set('Cache-Control', 'no-store');
   const { user_id, auth_method } = req.user;
-  if (!['mobile_google', 'mobile_demo'].includes(auth_method)) {
+  if (!['mobile_google', 'mobile_demo', 'mobile_password'].includes(auth_method)) {
     return res.status(403).json({ error: 'Mobile sign-in required.' });
   }
   try {
