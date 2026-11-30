@@ -43,7 +43,7 @@ export default function MedicationEditor({ item, medicines, query, setQuery, upd
       <Field label="Generic name" id="rx-generic">{input('generic_name', 'rx-generic', 200, !manual)}</Field>
       <Field label="Brand — optional" id="rx-brand">{input('brand_name', 'rx-brand', 200)}</Field>
       <Field label="Strength / concentration" id="rx-strength">{input('strength', 'rx-strength', 100, !manual)}</Field>
-      <Field label="Dosage form" id="rx-form">{input('form', 'rx-form', 50, !manual)}</Field>
+      {manual && <Field label="Dosage form" id="rx-form">{input('form', 'rx-form', 50)}</Field>}
       <Field label="Dose per administration" id="rx-dose">{input('dose_amount', 'rx-dose', 32)}</Field>
       <Field label="Dose unit" id="rx-dose-unit"><input id="rx-dose-unit" list="rx-dose-units" value={item.dose_unit} maxLength={50}
         onChange={event => patch({ dose_unit: event.target.value })} /><datalist id="rx-dose-units">{doseUnits.map(unit => <option key={unit} value={unit} />)}</datalist></Field>
