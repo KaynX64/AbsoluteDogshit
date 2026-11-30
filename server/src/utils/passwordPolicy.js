@@ -15,6 +15,19 @@ const COMMON_BLACKLIST = new Set([
   'qwertyuiop',
 ]);
 
+// Shared by the administrator reset form and the API; do not tighten the
+// existing policy when describing its length-or-character-variety rule.
+export function getPasswordRequirements(password) {
+  const pwd = String(password || '');
+  const variety = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/]
+    .filter(pattern => pattern.test(pwd)).length;
+  return [
+    { id: 'length', label: 'At least 8 characters', met: pwd.length >= 8 },
+    { id: 'strength', label: 'At least 12 characters, or 3 character types: uppercase, lowercase, numbers, symbols', met: pwd.length >= 12 || variety >= 3 },
+    { id: 'common', label: 'Avoid common passwords', met: pwd.length > 0 && !COMMON_BLACKLIST.has(pwd.toLowerCase()) },
+  ];
+}
+
 /**
  * Calculates a score from 0 to 4 and returns feedback.
  */
@@ -81,6 +94,10 @@ export function evaluatePasswordStrength(password, userContext = {}) {
 
   if (issues.length > 0) {
     score = Math.min(score, 1);
+  }
+
+  if (score < 2 && issues.length === 0) {
+    issues.push('Use at least 12 characters, or combine at least 3 character types: uppercase, lowercase, numbers, symbols.');
   }
 
   const labels = ['Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong'];

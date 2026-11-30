@@ -14,7 +14,7 @@
 | ../appointments/vitals.js | shared desktop and API measurement validation and check-in note formatting |
 | ../appointments/encounterText.js | required encounter text and optional blanks for online finalization and offline replay |
 | ../analytics/analyticsStats.js | analytics aggregation (tested) |
-| passwordPolicy.js | password rules |
+| passwordPolicy.js | password rules; `getPasswordRequirements` supplies the desktop admin reset checklist. Preserve the length-or-variety acceptance rule and return a nonempty explanation for rejected passwords. |
 | mailer.js | Shared SMTP transport for patient and Admin Console test email. [Appointment templates](../appointments/emailTemplates.js) and [policy guide](../config/SERVER-POLICY.md#appointment-reminders). |
 | fcmNotifier.js · fcmCredential.js | FCM push and scoped Google Auth JWT credential. The backend reads the configured service-account file, with simulation mode when it is absent. |
 | ../appointments/noShow.js | Locks eligible appointments, skips locked rows, and commits the no-show transition. `../workers/noShowWorker.js` broadcasts after commit. |

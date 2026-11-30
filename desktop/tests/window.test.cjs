@@ -3,15 +3,16 @@ const { EventEmitter } = require('node:events');
 const Module = require('node:module');
 const path = require('node:path');
 const { test } = require('node:test');
-const { WINDOWS_APP_ID } = require('../electron/config.cjs');
+const { WINDOWS_APP_ID, VITE_URL } = require('../electron/config.cjs');
 const { build } = require('../package.json');
 
 const windowModulePath = require.resolve('../electron/window.cjs');
 const fixtureAppPath = path.join(__dirname, 'fixture project');
 
-function createWindowFixture(isPackaged = false) {
+function createWindowFixture(isPackaged = false, clearCache = () => Promise.resolve()) {
   let createdWindow;
   const defaultSession = {
+    clearCache,
     setPermissionRequestHandler() {},
     setPermissionCheckHandler() {},
   };
@@ -27,8 +28,8 @@ function createWindowFixture(isPackaged = false) {
     }
 
     removeMenu() {}
-    loadURL() {}
-    loadFile() {}
+    loadURL(url) { this.loadedURL = url; return Promise.resolve(); }
+    loadFile(file) { this.loadedFile = file; }
     setTitle() {}
     setAppDetails(details) { this.appDetails = details; }
     show() { this.visible = true; }
@@ -84,6 +85,25 @@ test('dev window appears after the page loads without ready-to-show', () => {
   win.webContents.emit('did-finish-load');
 
   assert.equal(win.visible, true);
+});
+
+test('development clears only HTTP cache before loading Vite', async () => {
+  let finishClear;
+  const clearing = new Promise(resolve => { finishClear = resolve; });
+  let cacheClears = 0;
+  const win = createWindowFixture(false, () => { cacheClears++; return clearing; });
+  assert.equal(cacheClears, 1);
+  assert.equal(win.loadedURL, undefined, 'Vite must wait until stale responses are removed');
+  finishClear();
+  await clearing;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(win.loadedURL, VITE_URL);
+});
+
+test('packaged startup keeps its HTTP cache and loads the bundled page', () => {
+  const win = createWindowFixture(true, () => { throw new Error('Packaged cache must be preserved'); });
+  assert.equal(win.loadedURL, undefined);
+  assert.ok(win.loadedFile.endsWith(path.join('dist', 'index.html')));
 });
 
 test('packaged window still appears on ready-to-show', () => {

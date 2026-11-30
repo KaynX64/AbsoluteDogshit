@@ -56,5 +56,35 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
     'Small account windows retain the flowing layout and reachable help');
   await resize(1024, 720);
   await run("document.querySelector('.app-main').scrollTop = 0");
+  await run(`Array.from(document.querySelectorAll('[aria-label="Active account records"] tbody tr'))
+    .find(row => row.querySelector('.admin-account-roles > span').textContent === 'STUDENT').querySelector('button').click()`);
+  await wait("document.getElementById('admin-temporary-password')");
+  const resetDisabled = "document.querySelector('.admin-password-reset__submit').disabled";
+  await run("smoke.fill(document.getElementById('admin-temporary-password'), 'Fixture123!'); document.querySelector('[aria-controls=\"admin-temporary-password\"]').click()");
+  await wait("document.getElementById('admin-temporary-password').type === 'text'");
+  assert.equal(await run("document.getElementById('admin-temporary-password').value"), 'Fixture123!', 'Showing the password preserves its value');
+  await run("document.querySelector('[aria-controls=\"admin-temporary-password\"]').click()");
+  await wait("document.getElementById('admin-temporary-password').type === 'password'");
+  await run("document.getElementById('admin-temporary-password').dispatchEvent(new KeyboardEvent('keyup', { key: 'A', modifierCapsLock: true, bubbles: true }))");
+  await wait("document.getElementById('admin-password-caps-lock')");
+  await run("document.getElementById('admin-temporary-password').dispatchEvent(new KeyboardEvent('keyup', { key: 'a', modifierCapsLock: false, bubbles: true })); smoke.fill(document.getElementById('admin-temporary-password'), '')");
+  await wait("!document.getElementById('admin-password-caps-lock')");
+  assert.equal(await run(resetDisabled), true, 'Empty passwords cannot be submitted');
+  assert.equal(await run("document.querySelectorAll('#admin-password-requirements li').length"), 3,
+    'Requirements are visible before typing');
+  for (const [password, valid] of [['abcdefgh12', false], ['abcdefghij12', true], ['Abcdef12', true], ['password', false], ['', false]]) {
+    await run(`smoke.fill(document.getElementById('admin-temporary-password'), ${JSON.stringify(password)})`);
+    await wait(`${resetDisabled} === ${!valid}`);
+    assert.equal(await run("document.querySelectorAll('#admin-password-requirements [data-met=false]').length === 0"), valid,
+      'Checklist and submit eligibility agree');
+  }
+  const sectionGap = await run(`(() => {
+    const responder = document.querySelector('.admin-responder-card');
+    return responder.nextElementSibling.getBoundingClientRect().top - responder.getBoundingClientRect().bottom;
+  })()`);
+  assert.ok(sectionGap >= 20, 'Responder and immunization panels have a 20px gap');
+  await run("document.querySelector('.admin-password-reset').scrollIntoView({ block: 'center' })");
+  await screenshot('account-password-requirements');
+  await run("smoke.click('Close', 'dialog button')");
   console.log('Account layout checks passed: compact headings, filters, both lists, role/status/responder filtering, sorting, search, help and narrow fallback.');
 }

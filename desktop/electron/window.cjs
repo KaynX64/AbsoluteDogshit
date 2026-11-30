@@ -87,7 +87,13 @@ function createWindow() {
   });
 
   if (isDev) {
-    win.loadURL(VITE_URL);
+    // Vite modules are regenerated between launches. A stale cached 304 can
+    // leave the renderer empty before React runs. Keep session/offline data.
+    session.defaultSession.clearCache()
+      .then(() => {
+        if (!win.isDestroyed()) return win.loadURL(VITE_URL);
+      })
+      .catch((error) => console.error('[desktop] Development page failed to load:', error.message));
   } else {
     win.loadFile(path.join(__dirname, '../dist/index.html'));
   }

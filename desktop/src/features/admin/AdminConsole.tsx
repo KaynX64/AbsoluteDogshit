@@ -25,6 +25,7 @@ import ServerPolicyPanel from './ServerPolicyPanel';
 import Icon from '../../shared/ui/Icon';
 import './AdminConsole.css';
 import StaffAnalyticsPermissions from './StaffAnalyticsPermissions';
+import { evaluatePasswordStrength, getPasswordRequirements } from '../../../../server/src/utils/passwordPolicy.js';
 
 /* ── Icons (inline, no dependency) ─────────────────────────────── */
 
@@ -137,6 +138,10 @@ export default function AdminConsole({
   const [editAdminArchetype, setEditAdminArchetype] = useState<'super' | 'limited'>('super');
   const [editAdminPerms, setEditAdminPerms] = useState<string[]>([]);
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [adminPasswordCapsLock, setAdminPasswordCapsLock] = useState(false);
+  const adminPasswordEvaluation = evaluatePasswordStrength(adminPasswordInput.trim());
+  const adminPasswordRequirements = getPasswordRequirements(adminPasswordInput.trim());
   const [modalFeedback, setModalFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 // ── Admin Vaccination History State ──────────────────────────────────────────
   const [adminUserVaccines, setAdminUserVaccines] = useState<string[]>([]);
@@ -535,6 +540,8 @@ export default function AdminConsole({
       sos_via_role: u.sos_via_role === true || u.sos_via_role === 1,
     });
     setAdminPasswordInput('');
+    setShowAdminPassword(false);
+    setAdminPasswordCapsLock(false);
     setModalFeedback(null);
     /* Advanced editor: every open starts fresh in Basic mode. */
     setEditMode('basic');
@@ -768,8 +775,8 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
 
   const handleAdminResetPassword = async () => {
     if (!editingUser || resettingPassword || isSavingUser) return;
-    if (adminPasswordInput.trim().length < 8) {
-      setModalFeedback({ text: 'Enter a temporary password of at least 8 characters.', isError: true });
+    if (!adminPasswordEvaluation.isValid) {
+      setModalFeedback({ text: adminPasswordEvaluation.issues.join(' '), isError: true });
       document.getElementById('admin-temporary-password')?.focus();
       return;
     }
@@ -790,6 +797,7 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
       if (res.ok) {
         setModalFeedback({ text: '' + data.message, isError: false });
         setAdminPasswordInput('');
+        setShowAdminPassword(false);
       } else {
         setModalFeedback({ text: '' + (data.error || 'Password reset failed.'), isError: true });
       }
@@ -1932,7 +1940,7 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
                     </div>
                   )}
 
-                  <div className="admin-responder-card" style={{marginTop:24,padding:16,color:T.text,background:T.warningSoft,borderRadius:12}}>
+                  <div className="admin-responder-card" style={{marginTop:24,marginBottom:20,padding:16,color:T.text,background:T.warningSoft,borderRadius:12}}>
                     <strong>Qualified Responder · {editingUser.is_qualified_responder ? 'Approved' : 'Not active'}</strong>
                     <p>Applications, assessment evidence, appointments and revocation are managed in Responder qualifications.</p>
                   </div>
@@ -2090,55 +2098,98 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
                       </p>
                     </div>
                   ) : (
-                  <div style={{
+                  <div className="admin-password-reset" style={{
                     marginTop: 20,
                     padding: '18px 20px',
-                    background: '#EDE9FE',
+                    background: T.tonalLilacBg,
                     borderRadius: T.radius.lg,
                   }}>
                     <div style={{
                       display: 'flex', alignItems: 'center', gap: 8,
-                      fontSize: 13, fontWeight: 800, color: '#6D28D9',
+                      fontSize: 13, fontWeight: 800, color: T.tonalLilacFg,
                       marginBottom: 6,
                     }}>
                       <Icon name="key" size={14} /> Password admin override
                     </div>
-                    <p style={{ fontSize: 12, color: '#5B21B6', margin: '0 0 12px', lineHeight: 1.5 }}>
+                    <p style={{ fontSize: 12, color: T.tonalLilacFg, margin: '0 0 12px', lineHeight: 1.5 }}>
                       Reset this user's credentials separately from their profile.
                       Provide a new temporary password securely.
                     </p>
-                    <label style={{ fontSize: 11.5, fontWeight: 700, color: '#5B21B6', display: 'block', marginBottom: 6 }}>
+                    <label htmlFor="admin-temporary-password" style={{ fontSize: 11.5, fontWeight: 700, color: T.tonalLilacFg, display: 'block', marginBottom: 6 }}>
                       New temporary password
                     </label>
-                    <div style={{ display: 'flex', gap: 8 }}>
+                    <div className="admin-password-reset__controls">
+                      <div className="admin-password-reset__field">
                       <input
-                        type="password"
+                        type={showAdminPassword ? 'text' : 'password'}
                         placeholder="Enter temporary password"
                         id="admin-temporary-password"
+                        autoComplete="new-password"
+                        aria-describedby={`admin-password-requirements admin-password-status${adminPasswordCapsLock ? ' admin-password-caps-lock' : ''}`}
+                        aria-invalid={adminPasswordInput.length > 0 && !adminPasswordEvaluation.isValid}
                         value={adminPasswordInput}
-                        onChange={(e) => setAdminPasswordInput(e.target.value)}
+                        onKeyDown={(e) => setAdminPasswordCapsLock(e.getModifierState('CapsLock'))}
+                        onKeyUp={(e) => setAdminPasswordCapsLock(e.getModifierState('CapsLock'))}
+                        onClick={(e) => setAdminPasswordCapsLock(e.getModifierState('CapsLock'))}
+                        onBlur={() => setAdminPasswordCapsLock(false)}
+                        onChange={(e) => {
+                          setAdminPasswordInput(e.target.value);
+                          setModalFeedback(null);
+                        }}
                         style={{
                           ...inputStyle,
                           flex: 1,
-                          background: '#fff',
-                          borderColor: '#C4B5FD',
+                          minWidth: 0,
+                          background: T.surface,
+                          borderColor: T.border,
                         }}
                       />
                       <button
                         type="button"
-                        disabled={resettingPassword || isSavingUser}
+                        aria-label={showAdminPassword ? 'Hide temporary password' : 'Show temporary password'}
+                        aria-controls="admin-temporary-password"
+                        aria-pressed={showAdminPassword}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setShowAdminPassword(value => !value)}
+                        style={btnGhost}
+                      >
+                        {showAdminPassword ? 'Hide' : 'Show'}
+                      </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="admin-password-reset__submit"
+                        disabled={resettingPassword || isSavingUser || !adminPasswordEvaluation.isValid}
                         onClick={handleAdminResetPassword}
                         style={{
                           padding: '0 18px', borderRadius: T.radius.pill,
                           background: T.tonalLilacFg, color: getTextColorOn(T.tonalLilacFg),
                           border: 'none', fontWeight: 700, fontSize: 12.5,
-                          cursor: 'pointer', fontFamily: T.font,
+                          cursor: resettingPassword || isSavingUser || !adminPasswordEvaluation.isValid ? 'not-allowed' : 'pointer', fontFamily: T.font,
+                          opacity: resettingPassword || isSavingUser || !adminPasswordEvaluation.isValid ? 0.55 : 1,
                         }}
                       >
                         {resettingPassword ? 'Resetting…' : 'Force reset'}
                       </button>
                     </div>
-                    <div style={{ fontSize: 11, color: '#5B21B6', marginTop: 8, fontStyle: 'italic' }}>
+                    {adminPasswordCapsLock && (
+                      <p id="admin-password-caps-lock" className="admin-password-reset__caps-lock" role="status">
+                        <Icon name="keyboard_capslock" size={16} /> Caps Lock is on.
+                      </p>
+                    )}
+                    <ul id="admin-password-requirements" className="admin-password-reset__requirements" aria-label="Temporary password requirements">
+                      {adminPasswordRequirements.map(requirement => (
+                        <li key={requirement.id} data-met={requirement.met}>
+                          <span aria-hidden="true">{requirement.met ? '✓' : '○'}</span>
+                          <span className="admin-password-reset__sr-only">{requirement.met ? 'Met: ' : 'Not met: '}</span>
+                          {requirement.label}
+                        </li>
+                      ))}
+                    </ul>
+                    <p id="admin-password-status" className="admin-password-reset__status" role="status" aria-live="polite">
+                      {adminPasswordEvaluation.isValid ? 'Password meets requirements.' : 'Meet all requirements to enable Force reset.'}
+                    </p>
+                    <div style={{ fontSize: 11, color: T.tonalLilacFg, marginTop: 8, fontStyle: 'italic' }}>
                       Only this action applies the password override.
                     </div>
                   </div>
