@@ -62,6 +62,8 @@ The account editor separates the responder and immunization panels with a 20px g
 
 Database Studio, account lists, Privacy & audit, and Incident Records keep their controls visible at desktop window sizes. Scroll within a table, the System tables list, or the incident list to see more records. Database Studio's pagination stays below the table.
 
+Administrators can review **Incident Records** and its PDFs without a responder appointment. Super Admins have archive access; Limited Admins need `INCIDENT_RECORDS_VIEW`. Live alerts, operational history, responder report workflows and emergency actions still require the applicable responder qualification.
+
 Users & roles uses compact role/status dropdowns alongside the Qualified responders filter and sorting control to leave more room for accounts. Active and Archived accounts share smaller search controls and wider, horizontally scrollable table columns. Expand **About account permissions** below the active list for the permissions explanation.
 
 The Admin Terminal focuses its command prompt as soon as the tab opens. Press Enter to run a command and keep typing in the prompt. New output stays in view while the terminal is following the latest line. Requests time out without locking the prompt.
