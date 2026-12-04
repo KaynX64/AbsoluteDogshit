@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { initLocalDatabase } from '../../electron/offline/database.cjs';
 import { installFixtures, verifyWorkflows } from './workflows.mjs';
 
-const executable = resolve(process.argv[2] ?? 'release/win-unpacked/Valetudo HealthLink.exe');
+const executable = resolve(process.argv[2] ?? 'release/win-unpacked/LeoVital HealthLink.exe');
 await access(executable);
 const profile = await mkdtemp(join(tmpdir(), 'valetudo-packaged-smoke-'));
 const expectDeferredStorage = process.argv.includes('--deferred-storage');

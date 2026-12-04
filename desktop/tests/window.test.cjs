@@ -43,7 +43,6 @@ function createWindowFixture(isPackaged = false, clearCache = () => Promise.reso
   const electron = {
     app: {
       isPackaged,
-      getName: () => 'HealthLink',
       getAppPath: () => fixtureAppPath,
       getPath: () => 'fixture',
     },
@@ -122,14 +121,14 @@ test('Windows taskbar pins use the HealthLink icon and the correct launch target
   const development = createWindowFixture();
   assert.deepEqual(installed.appDetails, {
     appId: build.appId,
-    appIconPath: installed.options.icon,
+    appIconPath: process.execPath,
     relaunchCommand: `"${process.execPath}"`,
-    relaunchDisplayName: 'HealthLink',
+    relaunchDisplayName: build.productName,
   });
   assert.deepEqual(development.appDetails, {
     appId: `${build.appId}.dev`,
     appIconPath: development.options.icon,
     relaunchCommand: `"${process.execPath}" "${fixtureAppPath}"`,
-    relaunchDisplayName: 'HealthLink (Development)',
+    relaunchDisplayName: `${build.productName} (Development)`,
   });
 });

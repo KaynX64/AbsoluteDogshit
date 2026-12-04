@@ -35,7 +35,7 @@
   },
   "build": {
     "appId": "com.psu.valetudo.desktop",
-    "productName": "Valetudo HealthLink",
+    "productName": "LeoVital HealthLink",
     "directories": {
       "output": "release"
     },
@@ -57,10 +57,11 @@
       "signExecutable": false
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "ValetudoHealthLink-Setup-${version}.${ext}"
+      "artifactName": "LeoVitalHealthLink-Setup-${version}.${ext}"
     },
     "publish": [
       {

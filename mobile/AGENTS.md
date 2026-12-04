@@ -55,5 +55,6 @@ Use `flutter run` from `mobile/` for the default LAN address once the local API 
 ## Gotchas
 
 - In debug mode, `main.dart` can load a public local CA from `LOCAL_DEV_CA_BASE64` or the Android debug asset sourced from `server/certs/android-dev-ca.pem`. All builds validate the certificate chain and configured hostname or IP. `services/clinic_api_errors.dart` maps transport errors and HTTP statuses to user-facing guidance for sign-in, session validation, appointments, documents and account updates. Keep native exception details and unstructured response bodies out of UI messages.
+- The [signed Android LAN build](README.md#signed-apk-for-the-local-android-server) accepts a supplied public CA only when `TRUST_LOCAL_CA_IN_RELEASE=true` and `API_BASE_URL` explicitly specifies an HTTPS IP address with a valid TCP port. The build script reads `PORT` from `server/.env`, defaulting to `5000`.
 - Document/QR URLs are generated server-side from `PUBLIC_API_BASE_URL` — that host must be reachable from the phone's network or `documents_viewer_screen` and scanned QR codes will fail.
 - Never read `pubspec.lock` or the `android/gradle*` files unless the task is build configuration.

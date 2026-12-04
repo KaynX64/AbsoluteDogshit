@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'config/api_config.dart';
 import 'screens/splash_screen.dart';
 import 'services/emergency_alert_service.dart';
 import 'services/connectivity_service.dart';
@@ -15,11 +16,14 @@ import 'theme/app_palette.dart';
 import 'widgets/responder_hub.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+const _localDevelopmentCa = String.fromEnvironment('LOCAL_DEV_CA_BASE64');
 
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
 
-  if (kDebugMode) await _configureLocalDevelopmentTrust();
+  if (kDebugMode || _canLoadLocalCaInRelease()) {
+    await _configureLocalDevelopmentTrust();
+  }
 
   runApp(const ValetudoMobileApp());
   unawaited(
@@ -34,11 +38,32 @@ Future<void> main() async {
   );
 }
 
+bool _canLoadLocalCaInRelease() {
+  const optedIn = bool.fromEnvironment('TRUST_LOCAL_CA_IN_RELEASE');
+  const definedApiOrigin = String.fromEnvironment('API_BASE_URL');
+  if (!kReleaseMode ||
+      !optedIn ||
+      definedApiOrigin.isEmpty ||
+      _localDevelopmentCa.isEmpty ||
+      kIsWeb ||
+      !Platform.isAndroid) {
+    return false;
+  }
+
+  try {
+    final apiOrigin = Uri.parse(ApiConfig.baseUrl);
+    return apiOrigin.port >= 1 &&
+        apiOrigin.port <= 65535 &&
+        InternetAddress.tryParse(apiOrigin.host) != null;
+  } on ApiConfigurationError {
+    return false;
+  }
+}
+
 Future<void> _configureLocalDevelopmentTrust() async {
-  const localCa = String.fromEnvironment('LOCAL_DEV_CA_BASE64');
-  if (localCa.isNotEmpty) {
+  if (_localDevelopmentCa.isNotEmpty) {
     SecurityContext.defaultContext.setTrustedCertificatesBytes(
-      base64Decode(localCa),
+      base64Decode(_localDevelopmentCa),
     );
     return;
   }

@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, shell, session, nativeTheme, ipcMain } = require('electron');
 const path = require('node:path');
-const { VITE_URL, WINDOW_TITLE, TITLEBAR_HEIGHT, CUSTOM_TITLE_BAR, getWindowsAppId } = require('./config.cjs');
+const { VITE_URL, APP_DISPLAY_NAME, WINDOW_TITLE, TITLEBAR_HEIGHT, CUSTOM_TITLE_BAR, getWindowsAppId } = require('./config.cjs');
 const { setupAutoUpdater } = require('./updates.cjs');
 
 /** Caption glyph color for the native window buttons, per Windows theme. */
@@ -67,9 +67,9 @@ function createWindow() {
     const executable = `"${process.execPath}"`;
     win.setAppDetails({
       appId: getWindowsAppId(app.isPackaged),
-      appIconPath: windowsIcon,
+      appIconPath: isDev ? windowsIcon : process.execPath,
       relaunchCommand: isDev ? `${executable} "${app.getAppPath()}"` : executable,
-      relaunchDisplayName: isDev ? `${app.getName()} (Development)` : app.getName(),
+      relaunchDisplayName: isDev ? `${APP_DISPLAY_NAME} (Development)` : APP_DISPLAY_NAME,
     });
   }
 

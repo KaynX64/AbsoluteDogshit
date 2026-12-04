@@ -4,13 +4,14 @@ const appConfig = require('../app-config.json');
 const API_BASE_URL = (appConfig.apiBaseUrl || 'https://localhost:5000').replace(/\/+$/, '');
 const VITE_URL = 'https://127.0.0.1:5173';
 const WINDOWS_APP_ID = 'com.psu.valetudo.desktop';
+const APP_DISPLAY_NAME = 'LeoVital HealthLink';
 
 function getWindowsAppId(isPackaged) {
   return isPackaged ? WINDOWS_APP_ID : `${WINDOWS_APP_ID}.dev`;
 }
 
 /** Native window title — also rendered by the app-drawn title strip. */
-const WINDOW_TITLE = 'LeoVital HealthLink - PSU Lingayen Infirmary';
+const WINDOW_TITLE = `${APP_DISPLAY_NAME} - PSU Lingayen Infirmary`;
 
 /** Height (DIP) of the app-drawn title strip; must match --titlebar-h in CSS. */
 const TITLEBAR_HEIGHT = 34;
@@ -33,6 +34,7 @@ module.exports = {
   VITE_URL,
   WINDOWS_APP_ID,
   getWindowsAppId,
+  APP_DISPLAY_NAME,
   WINDOW_TITLE,
   TITLEBAR_HEIGHT,
   CUSTOM_TITLE_BAR: supportsSystemBackdrop(),

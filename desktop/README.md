@@ -22,9 +22,9 @@ npm run build
 npm run dist
 ```
 
-`npm run build` checks both TypeScript projects before building the renderer. `npm run dist` creates the Windows installer and unpacked app under `release/`. Do not edit or commit generated `dist/` or `release/` output.
+`npm run build` checks both TypeScript projects before building the renderer. `npm run dist` creates `release/LeoVitalHealthLink-Setup-<version>.exe` and `release/win-unpacked/LeoVital HealthLink.exe`. Run the setup wizard and choose a destination folder before clicking **Install**. Do not edit or commit generated `dist/` or `release/` output.
 
-Windows uses `src/assets/valetudo_icon.ico` for the executable, the running window, and new taskbar pins. The installed app and its Start Menu shortcut share a Windows application ID. Development uses a separate ID so a shortcut to Electron cannot share the installed app's taskbar button. If an existing pin still shows the old icon, unpin it and pin the updated app from the Start Menu.
+The Windows executable embeds the LeoVital icon from `src/assets/valetudo_icon.ico`. Packaged taskbar pins and the installer-created Start Menu shortcut use that icon. Old development shortcuts with the release application ID can make Windows show the Electron icon for the console. Development now uses its own ID. If a stale pin still shows Electron, unpin it and pin **LeoVital HealthLink** from the Start Menu.
 
 ## Verification
 
@@ -35,9 +35,9 @@ npm run build
 npm run test:layout
 npm run test:smoke
 # To test a different unpacked Windows build
-npm run test:smoke -- 'release/alternate/win-unpacked/Valetudo HealthLink.exe'
+npm run test:smoke -- 'release/alternate/win-unpacked/LeoVital HealthLink.exe'
 # Verify only offline migration and replay on that packaged build
-npm run test:smoke -- 'release/alternate/win-unpacked/Valetudo HealthLink.exe' --offline-only
+npm run test:smoke -- 'release/alternate/win-unpacked/LeoVital HealthLink.exe' --offline-only
 ```
 
 Packaged smoke tests use synthetic data and an isolated profile to check preload, assets, SQLite replay, encounters, roles, profiles and permissions. They report startup timings and heap snapshots. Use Node.js with native WebSocket and SQLite support.

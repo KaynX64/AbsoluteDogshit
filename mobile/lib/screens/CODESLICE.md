@@ -33,7 +33,7 @@ Sibling of this directory's `AGENTS.md`. Each mobile monolith has its own slice 
 
 ## Other mobile entry points and helpers
 
-- `mobile/lib/main.dart`: app entry, debug-only TLS override, theme, and splash route. Starts Firebase, Android notifications and connectivity monitoring after the first frame.
+- `mobile/lib/main.dart`: app entry, local CA trust for debug and opt-in Android LAN releases, theme, and splash route. Starts Firebase, Android notifications and connectivity monitoring after the first frame.
 - `mobile/lib/widgets/sos_alert_actions.dart`: shared SOS actions with confirmed closure and in-flight submission guards
 - `mobile/lib/widgets/session_timeout_listener.dart`: inactivity wrapper that ends the alert session and returns to login
 - `mobile/lib/widgets/valetudo_logo.dart`: brand logo with display-size image decoding and an optional rounded splash card

@@ -6,7 +6,7 @@ Reviewed against this checkout on 2026-11-15. This is an architectural walkthrou
 
 HealthLink is a university campus clinic management system. It connects patients, clinic staff and emergency responders around appointments, clinical records, medicines and emergency incidents. The project guidance identifies Pangasinan State University as its setting.
 
-The repository is named `AbsoluteDogshit`. The project and desktop console use **Valetudo HealthLink**, and the mobile app uses **LeoVital HealthLink**. Both apps connect to the same clinic API.
+The repository is named `AbsoluteDogshit`. The **LeoVital HealthLink** desktop console and mobile app connect to the same clinic API.
 
 ## Who uses it and what they do
 

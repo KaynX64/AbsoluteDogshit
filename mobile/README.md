@@ -118,6 +118,24 @@ Use the deployment’s actual API origin and a certificate chain the app trusts.
 
 Do not commit Firebase service-account or `google-services.json` credentials. Platform folders are generated; edit only the exceptions listed in [AGENTS.md](./AGENTS.md).
 
+### Signed APK for the local Android server
+
+To build from File Explorer, edit `DEV_IP` in the root [build-android-lan-release.bat](../build-android-lan-release.bat), then double-click the file. The window stays open after the build so you can read the result.
+
+The launcher builds for HTTPS using `PORT` from `server/.env`, with a default of `5000` if the file is missing or `PORT` is unset or blank. It reads the public CA from `server/certs/android-dev-ca.pem` and loads the signing passwords saved under your Windows account. Rebuild the APK after changing the port. To build directly from PowerShell, run the script from the repository root with the developer server's IP address.
+
+```powershell
+.\mobile\build-android-lan-release.ps1 -DevIp 192.168.18.116
+```
+
+The server certificate must cover the selected IP address and be signed by the supplied CA. If this PC hosts the server and you changed its IPv4 address, run `.\mobile\run-android-cert.bat` with the new address, then restart the API. Put the phone on the server's network and install `mobile/build/app/outputs/flutter-apk/app-release.apk`.
+
+#### Signing credentials on Windows
+
+The script defaults to `valetudo-release.jks` in your Windows user profile and the `valetudo` alias. Set `ANDROID_KEYSTORE_PATH` and `ANDROID_KEY_ALIAS` as Windows user environment variables if you use a different release key.
+
+The script prompts for any missing signing password. If the keystore and key share a password, enter it at both prompts. After a successful build, PowerShell saves the newly entered passwords using Windows Data Protection API under `%LOCALAPPDATA%\ValetudoHealthLink` as `keystore-password.txt` and `key-password.txt`. Later builds reuse those files under the same Windows account.
+
 ### Android build setup
 
 The Android build uses Android Gradle Plugin 9.3.1 and Kotlin 2.4.20 from `android/settings.gradle.kts` with the Gradle 9.5.0 wrapper. AGP 9.3 includes an SDK parser that supports SDK XML version 4. The build enables AGP's built-in Kotlin support. The `audioplayers_android` JUnit plugin still requires the legacy Android Gradle DSL.

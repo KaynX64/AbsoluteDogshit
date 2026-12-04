@@ -2,7 +2,7 @@
 
 # desktop/AGENTS.md — Electron staff console
 
-Electron 44 (main process = CommonJS `.cjs`) + Vite 6 + React 19 + TypeScript 5.7 renderer + socket.io-client. Ships as a Windows x64 NSIS installer: `npm run dist` → `release/ValetudoHealthLink-Setup-<version>.exe` (output and `dist/` are build artifacts — never edit, never commit).
+Electron 44 (main process = CommonJS `.cjs`) + Vite 6 + React 19 + TypeScript 5.7 renderer + socket.io-client. `npm run dist` builds `release/LeoVitalHealthLink-Setup-<version>.exe` and `release/win-unpacked/LeoVital HealthLink.exe`. The Windows x64 NSIS wizard lets users choose a destination. Keep the package name and app ID stable so existing installations can upgrade and Electron can find their offline data. Treat `release/` and `dist/` as generated output.
 
 ## Process model — electron/main.cjs
 
@@ -13,7 +13,7 @@ Electron 44 (main process = CommonJS `.cjs`) + Vite 6 + React 19 + TypeScript 5.
 - `certificate-error` policy (security-critical, do not loosen): dev builds tolerate the self-signed cert for local-API and Vite URLs; packaged builds only when `apiBaseUrl` is a loopback host **and** the failing URL is same-origin with it (`isSameOrigin` also blocks userinfo tricks). Any other certificate error stands.
 - `preload.cjs` exposes a minimal `contextBridge` surface (`window.electronAPI`) — extend it deliberately; keep `nodeIntegration: false` / `contextIsolation: true` (current settings).
 - **Title bar** (Windows 11 22H2+, build 22621+): the native caption is hidden, `backgroundMaterial: 'acrylic'` makes the window translucent over the blurred desktop (system light/dark tint), and `src/app/TitleBar.tsx` draws the title strip over a transparent `titleBarOverlay` (Windows still draws min/max/close). Older Windows/modern non-Windows keeps the native caption and `--titlebar-h` stays `0`. `WINDOW_TITLE` / `TITLEBAR_HEIGHT` / `CUSTOM_TITLE_BAR` live in `electron/config.cjs`; the renderer gets them through the synchronous `window-chrome` IPC because sandboxed preloads cannot require local modules. Keep the 34px in `config.cjs` and the `--titlebar-h` CSS value in sync.
-- **Windows icon:** The executable, running window, and taskbar relaunch shortcut use `src/assets/valetudo_icon.ico`. The packaged copy is in resources. Keep the installed app's `WINDOWS_APP_ID` aligned with the builder `appId`. Development windows use a separate ID and relaunch with the project path. See the [desktop README](../README.md) for taskbar pin troubleshooting.
+- **Windows icon:** Electron Builder embeds `src/assets/valetudo_icon.ico` in the executable and bundles a copy in resources for the running window. Packaged taskbar relaunch entries and installer-created shortcuts both read the executable's embedded icon. Keep the installed app's `WINDOWS_APP_ID` aligned with the builder `appId`. Development windows read the ICO from source, use a separate ID and relaunch with the project path. See the [desktop README](../README.md) for taskbar pin troubleshooting.
 - `electron-updater` checks a generic `http://localhost:8080/` feed (campus-LAN update server) — intentional, not a bug.
 
 ## #1 gotcha — the API URL is baked at build time
