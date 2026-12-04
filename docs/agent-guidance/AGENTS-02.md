@@ -19,7 +19,7 @@ Confirm current behavior from the implementation and tests. If the ignored `audi
 - Set runtime secrets through the environment or the ignored `server/.env`. `server/src/utils/secrets.js` and `cryptoVault.js` validate required crypto settings. Keep deployment credentials out of the repository.
 - `server/serviceAccountKey.json` (Firebase) and `mobile/android/app/google-services.json` are gitignored on purpose — never commit or paste their contents.
 - Electron `certificate-error` handler bypasses self-signed errors only for (a) dev builds on local/Vite URLs, (b) packaged builds when `apiBaseUrl` is a loopback host and the URL is same-origin. Keep it that way.
-- Keep TLS key material outside version control. The runtime uses the ignored `server/certs/` directory. The tracked `server/server/certs/key.pem` is outside the runtime path. Its contents and deployment use are unverified.
+- Keep TLS key material outside version control. The runtime uses the ignored `server/certs/` directory. The former tracked key remains exposed in repository history. Compare deployed certificate public keys against that historical key and reissue any matching certificate with a new key.
 
 ## Token-efficiency rules
 

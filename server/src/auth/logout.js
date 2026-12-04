@@ -1,31 +1,22 @@
-// Revokes the current session when Redis is available, disconnects its sockets, and records logout.
+// Revokes the current session in MySQL, disconnects its sockets, and records logout.
 
 import { pool } from '../db/pool.js';
 import { inTransaction } from '../db/transaction.js';
 import { disconnectSessionSockets } from '../realtime/presence.js';
 import { logAudit } from '../utils/auditLogger.js';
-import { redis, isRedisActive } from '../utils/redisClient.js';
-import { sessionBlocklistKey } from './session.js';
 import { removePushDevice } from '../emergency/deviceDelivery.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // LOGOUT & SESSION TERMINATION
 // ─────────────────────────────────────────────────────────────────────────
-// Revoke the current session where possible, remove its push registration, and disconnect its sockets.
+// Revoke the current session in MySQL, remove its push registration, and disconnect its sockets.
 export async function logoutUser(req, res, io) {
   try {
     const user = req.user;
-    const token = req.token;
-
-    // Invalidate token in Redis until its natural expiration
-    if (user && isRedisActive()) {
-      const now = Math.floor(Date.now() / 1000);
-      const remainingSeconds = user.exp ? Math.max(user.exp - now, 60) : 86400;
-      const blacklistKey = sessionBlocklistKey(user, token);
-      await redis.set(blacklistKey, 'revoked_logout', 'EX', remainingSeconds);
-    }
-
+    await pool.query('INSERT INTO REVOKED_SESSIONS (jti, expires_at) VALUES (?, FROM_UNIXTIME(?)) ON DUPLICATE KEY UPDATE jti = REVOKED_SESSIONS.jti', [user.jti, user.exp]);
     disconnectSessionSockets(io, user);
+    await pool.query('DELETE FROM REVOKED_SESSIONS WHERE expires_at <= NOW() LIMIT 500')
+      .catch(err => console.warn('[Session expiry cleanup]', err.code || err.name));
 
     // ── Logout must release the device's FCM token ─────────────────────
     // Optional fcm_token in the body (backward compatible when absent —

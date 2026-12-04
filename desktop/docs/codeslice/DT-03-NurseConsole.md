@@ -12,7 +12,7 @@ Presentation: `ExpectedArrivals.tsx`, `SosBand.tsx`, `nursePresentation.tsx`.
 | 2 | 94-150 | export default function | export default function |
 | 3 | 151-185 | const fetchLiveQueue | const fetchLiveQueue |
 | 4 | 186-258 | const updateSosStatus | const updateSosStatus |
-| 5 | 259-371 | const fetchExpected | const fetchExpected |
+| 5 | 259-371 | const fetchExpected | Expected arrivals and no-show refresh signals |
 | 6 | 372-397 | const openCheckInConfirm | const openCheckInConfirm |
 | 7 | 398-494 | const executeCheckInExpected | const executeCheckInExpected |
 | 8 | 495-632 | <SosBand | <SosBand |

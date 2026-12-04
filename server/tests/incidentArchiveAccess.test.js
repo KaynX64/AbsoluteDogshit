@@ -23,8 +23,8 @@ test('Super Admin can review the archive without responder qualification', async
   assert.equal((await archiveAccess(t, ['ADMIN'], ['SUPER_ADMIN'])).allowed, true);
 });
 
-test('legacy full administrator can review the archive without grant rows', async t => {
-  assert.equal((await archiveAccess(t, ['ADMIN'], [])).allowed, true);
+test('administrator without grants cannot review the archive', async t => {
+  assert.equal((await archiveAccess(t, ['ADMIN'], [])).allowed, false);
 });
 
 test('Limited Admin needs the archive grant, including when holding a clinical role', async t => {

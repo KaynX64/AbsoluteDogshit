@@ -18,7 +18,7 @@ async function render(payload, { token = 'fixture-token', ok = true } = {}) {
       if (!elements.has(id)) elements.set(id, { style: {}, innerHTML: '' });
       return elements.get(id);
     } },
-    window: { location: { pathname: '/api/documents/verify/fixture-token', search: '?token=' + encodeURIComponent(token) } },
+    window: { location: { pathname: '/api/documents/verify/fixture-token?seal=1', search: '?token=' + encodeURIComponent(token) } },
     fetch: async (url, options) => { calls.push({ url, options }); return { ok, json: async () => payload }; },
   });
   vm.runInContext(script, context, { timeout: 1000 });
@@ -38,7 +38,7 @@ test('public prescription rendering excludes clinical fields, fallback medicatio
   assert.doesNotMatch(html, /SECRET-|500mg|Take as directed|Daily|10 pcs|<img|qrserver\.com|Print Prescription/);
   assert.doesNotMatch(html, /Cryptographically signed|partner dispensaries|R\.A\. 10173.*(?:Seal|Official)/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, '/api/documents/verify/fixture-token');
+  assert.equal(calls[0].url, '/api/documents/verify/fixture-token?seal=1');
   assert.equal(calls[0].options.headers.Accept, 'application/json');
 });
 
@@ -60,7 +60,7 @@ test('prescription text and invalid-token errors are escaped before insertion', 
   assert.match(html, /&amp;&#39;&quot;/);
   assert.match(html, /Not recorded/);
   assert.equal(context.pwned, undefined);
-  assert.equal(calls[0].url, '/api/documents/verify/' + encodeURIComponent(attack));
+  assert.equal(calls[0].url, '/api/documents/verify/' + encodeURIComponent(attack) + '?seal=1');
   const invalid = await render({ error: attack }, { token: attack, ok: false });
   assert.doesNotMatch(invalid.html, /<img/);
   assert.match(invalid.html, /&lt;img/);
@@ -73,4 +73,14 @@ test('dates display in the clinic timezone without shifting a validity calendar 
   assert.match(vm.runInContext("formatDate('2026-11-16T16:01:00Z')", context), /17/);
   assert.equal(vm.runInContext("formatDate('bad date')", context), 'Not recorded');
   assert.equal(vm.runInContext("formatDate('2026-02-30')", context), 'Not recorded');
+});
+
+
+test('clearance rendering uses the seal supplied by the clinic API', async () => {
+  const seal = 'data:image/png;base64,ZmFrZQ==';
+  const { html, calls } = await render({ type: 'MEDICAL_CLEARANCE', valid: true, verified: true,
+    patient: 'Fixture P.', purpose: 'Practicum', status: 'approved', expiresAt: '2099-01-01', seal });
+  assert.ok(html.includes(`src="${seal}"`));
+  assert.doesNotMatch(html, /https?:\/\/|qrserver/);
+  assert.equal(calls.length, 1);
 });

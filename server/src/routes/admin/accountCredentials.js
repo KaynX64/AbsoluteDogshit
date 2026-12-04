@@ -9,7 +9,7 @@ import bcrypt from 'bcryptjs';
 import { validatePermissionCodes, setAdminPermissionGrants } from '../../admin/accounts/permissions.js';
 
 // Mount account creation and administrator password reset handlers.
-export function registerAccountCredentialRoutes(router) {
+export function registerAccountCredentialRoutes(router, io) {
   // 3.2 POST /api/admin/users/:id/reset-password - Admin Password Reset
   // Validate the requested password and reset credentials for an authorized target.
   router.post('/users/:id/reset-password', requirePermission('USERS_MANAGE'), async (req, res) => {
@@ -28,17 +28,18 @@ export function registerAccountCredentialRoutes(router) {
 
     const connection = await pool.getConnection();
     try {
-      // Target lookup (also gives a clean 404 for missing accounts) — done
-      // before the transaction so the guards below can return directly.
+      await connection.beginTransaction();
+      // Serialize reset authorization with role changes on the target account.
       const [targetRows] = await connection.query(
         `SELECT u.user_id, r.code as role_code
        FROM USERS u
        LEFT JOIN USER_ROLES ur ON ur.user_id = u.user_id
        LEFT JOIN ROLES r ON ur.role_id = r.role_id
-       WHERE u.user_id = ? AND u.deleted_at IS NULL`,
+       WHERE u.user_id = ? AND u.deleted_at IS NULL FOR UPDATE`,
         [targetUserId]
       );
       if (targetRows.length === 0) {
+        await connection.rollback();
         return res.status(404).json({ error: 'User not found.' });
       }
 
@@ -48,20 +49,19 @@ export function registerAccountCredentialRoutes(router) {
       // letting a limited admin reset a peer's password would let them borrow
       // that peer's permissions.) Limited admins may still reset the
       // passwords of REGULAR user accounts.
-      const callerPerms = await resolveAdminPermissions(req.user.user_id);
+      const callerPerms = await resolveAdminPermissions(req.user.user_id, connection);
       // Multi-role safe: ANY held ADMIN role makes the target an administrator
       // (previously only the first joined role row was inspected).
       const targetIsAdmin = targetRows.some(/* Check whether the password reset target has the Admin role. */ (row) => row.role_code === 'ADMIN');
       if (targetIsAdmin && !callerPerms.isSuper) {
+        await connection.rollback();
         return res.status(403).json({
           error: 'Only a Super Admin can override an administrator password.',
         });
       }
 
-      await connection.beginTransaction();
-
       const newHash = await bcrypt.hash(newPassword, 10);
-      await connection.query('UPDATE USERS SET password_hash = ? WHERE user_id = ?', [newHash, targetUserId]);
+      await connection.query('UPDATE USERS SET password_hash = ?, session_version = session_version + 1 WHERE user_id = ?', [newHash, targetUserId]);
 
       await logAudit(connection, {
         userId: req.user.user_id,
@@ -74,6 +74,7 @@ export function registerAccountCredentialRoutes(router) {
       });
 
       await connection.commit();
+      io?.in(`user:${targetUserId}`).disconnectSockets(true);
       res.json({ message: `Password for User #${targetUserId} has been reset successfully.` });
     } catch (error) {
       try { await connection.rollback(); } catch (_) {}
@@ -161,12 +162,10 @@ export function registerAccountCredentialRoutes(router) {
           error: 'Only a Super Admin can create administrator accounts.',
         });
       }
-      // Same empty-set footgun as PUT /users/:id/permissions: [] would be
-      // stored as no-grant rows == legacy full super admin.
       if (Array.isArray(admin_permissions) && admin_permissions.length === 0) {
         return res.status(400).json({
           error:
-            'admin_permissions cannot be empty — an empty grant set is indistinguishable from a legacy full-access admin. Grant SUPER_ADMIN or at least one limited permission.',
+            'Select SUPER_ADMIN or at least one limited permission.',
         });
       }
     }
@@ -285,7 +284,7 @@ export function registerAccountCredentialRoutes(router) {
       // ── Admin archetype grants (only reachable for SUPER callers — the
       //    guard above already rejected limited callers) ────────────────
       // A super admin creating an ADMIN account:
-      //   • no/empty admin_permissions → legacy full access (today's behaviour)
+      //   • omitted admin_permissions → no privileges
       //   • ['SUPER_ADMIN'] → explicit super admin
       //   • other codes → limited to exactly those codes
       if (role_code === 'ADMIN' && admin_permissions !== undefined) {

@@ -420,7 +420,7 @@
 
       try {
         // Query server API endpoint
-        const res = await fetch(`/api/documents/verify/${encodeURIComponent(token.trim())}`, {
+        const res = await fetch(`/api/documents/verify/${encodeURIComponent(token.trim())}?seal=1`, {
           headers: { 'Accept': 'application/json' }
         });
 
@@ -469,7 +469,7 @@
     }
 
     function renderClearance(doc, token) {
-      const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(window.location.href)}`;
+      const qrApiUrl = doc.seal;
       const isExpired = doc.status === 'expired' || new Date(doc.expiresAt) < new Date();
 
       const html = `

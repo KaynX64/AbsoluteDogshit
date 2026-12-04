@@ -223,10 +223,10 @@ export function registerAttachmentRoutes(router) {
           return res.status(403).json({ error: 'Unauthorized to access this clinical file.' });
         }
 
-        const downloadToken = issueAttachmentDownloadToken(req.user, attachmentId);
+        const { token: downloadToken, expiresInSeconds } = issueAttachmentDownloadToken(req.user, attachmentId);
         res.json({
           downloadToken,
-          expiresInSeconds: 60,
+          expiresInSeconds,
           downloadUrl: `/api/documents/attachments/${attachmentId}/download?dlToken=${downloadToken}`,
         });
       } catch (error) {

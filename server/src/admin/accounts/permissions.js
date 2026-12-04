@@ -7,8 +7,7 @@ import { fail } from '../../utils/httpError.js';
    ADMIN ARCHETYPE PERMISSIONS — shared helpers (local to this router)
 
    Hierarchy model (adjusted manage-user-account feature):
-   • Super admins (explicit SUPER_ADMIN grant, or legacy admins with no
-     grant rows) own the whole administrator lifecycle. Only they may
+   • Super admins (explicit SUPER_ADMIN grant) own the whole administrator lifecycle. Only they may
      create ADMIN accounts, assign or change the ADMIN role, edit another
      administrator's account/permissions, or override an administrator's
      password.
@@ -43,7 +42,7 @@ export async function validatePermissionCodes(connection, requested) {
 /**
  * Replace a user's admin-permission grants inside an open transaction.
  * codes === ['SUPER_ADMIN']  → explicit super admin.
- * codes === []               → clear grants (legacy full access).
+ * codes === []               → clear grants.
  */
 export async function setAdminPermissionGrants(connection, targetUserId, codes, grantorId) {
   await connection.query('DELETE FROM USER_ADMIN_PERMISSIONS WHERE user_id = ?', [targetUserId]);

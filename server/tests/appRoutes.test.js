@@ -48,6 +48,7 @@ before(async () => {
   const app = createApp();
   mountApiRoutes(app, {
     // Fail if the read-only test API attempts to broadcast.
+    in(room) { assert.equal(room, 'user:21'); return { disconnectSockets(force) { assert.equal(force, true); } }; },
     emit() { assert.fail('Read-only fixture unexpectedly broadcast an event'); },
     // Fail if the read-only test API attempts to emit to a room.
     to() { assert.fail('Read-only fixture unexpectedly targeted a realtime room'); },
@@ -68,7 +69,7 @@ after(async () => {
 // Make an HTTP request to the test API with an optional signed session and JSON body.
 const request = (path, { roles, userId = 21, method = 'GET', headers = {}, json, signal } = {}) => {
   if (roles) {
-    const token = jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
+    const token = jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
     headers = { ...headers, authorization: 'Bearer ' + token };
   }
   const body = json === undefined ? undefined : JSON.stringify(json);
@@ -179,7 +180,7 @@ test('mobile and desktop sign-in share account eligibility and issue channel-spe
   const signIn = (body = { email, password }) => request(passwordPath, { method: 'POST', json: body });
   let user = {
     user_id: 21, email, first_name: 'Fixture', last_name: 'Student',
-    password_hash: await bcrypt.hash(password, 4), is_active: 1, deleted_at: null,
+    session_version: 1, password_hash: await bcrypt.hash(password, 4), is_active: 1, deleted_at: null,
     theme_mode: null, theme_preset: null,
   };
   let roleRows = [{ code: 'STUDENT' }];
@@ -256,10 +257,33 @@ test('Socket.IO rejects legacy sessions, unknown methods and attachment tokens',
   for (const claims of [{}, { purpose: 'EMR_ATTACHMENT_DOWNLOAD' }, { purpose: 'HEALTHLINK_SESSION', auth_method: 'unknown' }]) {
     const opening = await (await fetch(endpoint)).text();
     const session = endpoint + '&sid=' + JSON.parse(opening.slice(1)).sid;
-    const token = jwt.sign({ user_id: 21, ...claims }, process.env.JWT_SECRET);
+    const token = jwt.sign({ session_version: 1, roles: ['STUDENT'], jti: crypto.randomUUID(), user_id: 21, ...claims }, process.env.JWT_SECRET);
     await fetch(session, { method: 'POST', body: '40' + JSON.stringify({ token }) });
     assert.match(await (await fetch(session)).text(), /^44.*Session is no longer valid/);
   }
+});
+
+test('connected sockets disconnect when the session expires', { timeout: 6500 }, async t => {
+  const { createServer } = await import('node:http');
+  const { attachRealtime } = await import('../src/realtime/socket.js');
+  t.mock.method(pool, 'query', async () => [[{ is_active: 1, deleted_at: null }]]);
+  const server = createServer();
+  const io = attachRealtime(server, { isOriginAllowed: () => true });
+  t.after(() => new Promise(resolve => io.close(resolve)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const endpoint = 'http://127.0.0.1:' + server.address().port + '/socket.io/?EIO=4&transport=polling';
+  const opening = await (await fetch(endpoint)).text();
+  const connected = once(io, 'connection');
+  const token = jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION',
+    auth_method: 'desktop_password', user_id: 21, roles: ['NURSE'] }, process.env.JWT_SECRET, { expiresIn: '2s' });
+  await fetch(endpoint + '&sid=' + JSON.parse(opening.slice(1)).sid, {
+    method: 'POST', body: '40' + JSON.stringify({ token }),
+  });
+  const [socket] = await connected;
+  const [reason] = await once(socket, 'disconnect');
+  assert.equal(reason, 'server namespace disconnect');
+  assert.equal(io.of('/').sockets.size, 0);
 });
 
 test('mobile session requires a primary mobile token and returns live roles before consent', async t => {
@@ -270,7 +294,7 @@ test('mobile session requires a primary mobile token and returns live roles befo
     return [[]];
   });
   const get = claims => request('/api/auth/mobile/session', { headers: {
-    authorization: 'Bearer ' + jwt.sign({ user_id: 21, ...claims }, process.env.JWT_SECRET),
+    authorization: 'Bearer ' + jwt.sign({ session_version: 1, roles: ['STUDENT'], jti: crypto.randomUUID(), user_id: 21, ...claims }, process.env.JWT_SECRET),
   } });
   for (const claims of [{}, { purpose: 'EMR_ATTACHMENT_DOWNLOAD' }, { purpose: 'HEALTHLINK_SESSION', auth_method: 'unknown' }]) {
     assert.equal((await get(claims)).status, 401);
@@ -581,7 +605,7 @@ test('analytics report permissions map staff and Super Admin roles independently
   const common = ['ANALYTICS_OPERATIONS', 'ANALYTICS_EXPORT', 'ANALYTICS_SURVEILLANCE', 'ANALYTICS_DISPENSING'];
   const clinical = [...common, 'ANALYTICS_CLINICAL'];
   const all = [...clinical, 'ANALYTICS_PHARMACY', 'ANALYTICS_HEADCOUNT'];
-  const token = jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: 21, roles: ['ADMIN'] }, process.env.JWT_SECRET, { expiresIn: '5m' });
+  const token = jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: 21, roles: ['ADMIN'] }, process.env.JWT_SECRET, { expiresIn: '5m' });
   const session = { headers: { authorization: 'Bearer ' + token } };
   for (const [roles, expected] of [
     [['DOCTOR'], clinical],
@@ -591,6 +615,7 @@ test('analytics report permissions map staff and Super Admin roles independently
     [['ADMIN'], all],
   ]) {
     liveRoles = roles;
+    if (roles.includes('ADMIN')) codes = ['SUPER_ADMIN'];
     const response = await request('/api/analytics/report-access', session);
     assert.equal(response.status, 200);
     assert.deepEqual(new Set((await response.json()).scopes), new Set(expected));
@@ -763,12 +788,12 @@ test('protected routes reject inactive accounts before doing clinical work', asy
   // Return an inactive account for the authorization check.
   t.mock.method(pool, 'query', async (sql, params) => {
     assert.match(sql, /SELECT is_active, deleted_at FROM USERS/);
-    assert.deepEqual(params, [21]);
+    assert.equal(params[0], 21);
     return [[{ is_active: 0, deleted_at: null }]];
   });
   const response = await request('/api/documents/verify/fixture-qr/details', { roles: ['DOCTOR'] });
   assert.equal(response.status, 401);
-  assert.equal((await response.json()).error, 'ACCOUNT_INACTIVE');
+  assert.equal((await response.json()).error, 'TOKEN_REVOKED');
 });
 
 // Verify that attachment downloads require authentication and enforce ownership.
@@ -1046,7 +1071,7 @@ test('audit pagination keeps the array contract and applies the cursor under the
   // Capture PHI audit log queries and supply the expected authorization and page rows.
   t.mock.method(pool, 'query', async (sql, params) => {
     if (sql.includes('SELECT is_active, deleted_at')) return [[{ is_active: 1, deleted_at: null }]];
-    if (sql.includes('FROM USER_ROLES') && !sql.includes('FROM PHI_ACCESS_LOGS')) return [[{ code: 'ADMIN' }]];
+    if (sql.includes('FROM USER_ROLES') && !sql.includes('FROM ADMIN_PERMISSIONS') && !sql.includes('FROM PHI_ACCESS_LOGS')) return [[{ code: 'ADMIN' }]];
     if (sql.includes('FROM ADMIN_PERMISSIONS')) return [[{ code: 'AUDIT_VIEW' }]];
     if (sql.includes('FROM PHI_ACCESS_LOGS') || sql.includes('FROM AUDIT_LOGS')) {
       queries.push({ sql, params });

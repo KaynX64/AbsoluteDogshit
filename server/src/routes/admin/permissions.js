@@ -59,16 +59,10 @@ export function registerPermissionUpdateRoute(router) {
       return res.status(400).json({ error: 'admin_permissions must be an array of permission codes.' });
     }
 
-    // ── Fix: empty-set footgun ──────────────────────────────────────────
-    // An explicit [] used to be stored as "no grant rows", which the RBAC
-    // resolver treats as LEGACY FULL SUPER ADMIN. An operator intending to
-    // strip all permissions silently granted the account everything instead.
-    // Reject the empty set: to neutralise an admin, demote the role or grant
-    // the least-privileged code instead.
     if (admin_permissions.length === 0) {
       return res.status(400).json({
         error:
-          'admin_permissions cannot be empty — an empty grant set is indistinguishable from a legacy full-access admin. Demote the account role instead, or grant the least-privileged permission.',
+          'Select an explicit administrator permission.',
       });
     }
 
@@ -117,7 +111,7 @@ export function registerPermissionUpdateRoute(router) {
         newValue: {
           operation: 'ADMIN_PERMISSION_SET_REPLACE',
           admin_permissions: codes,
-          archetype: codes.includes('SUPER_ADMIN') ? 'super' : codes.length === 0 ? 'legacy-full' : 'limited',
+          archetype: codes.includes('SUPER_ADMIN') ? 'super' : 'limited',
         },
         ipAddress: req.ip,
       });
@@ -125,8 +119,8 @@ export function registerPermissionUpdateRoute(router) {
       await connection.commit();
       res.json({
         message: `Permissions updated for user #${targetUserId}.`,
-        admin_permissions: codes.length === 0 ? ['SUPER_ADMIN'] : codes,
-        admin_archetype: codes.includes('SUPER_ADMIN') ? 'super' : codes.length === 0 ? 'super' : 'limited',
+        admin_permissions: codes,
+        admin_archetype: codes.includes('SUPER_ADMIN') ? 'super' : 'limited',
       });
     } catch (error) {
       await connection.rollback();

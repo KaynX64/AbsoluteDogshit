@@ -17,8 +17,7 @@ export default function operationsRoutes(restart) {
   router.use(async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     try {
-      // ADMIN claims can outlive role changes. Check the role and grants in one read
-      // so removing the role and its grants cannot be mistaken for legacy full access.
+      // Check the live role and explicit grants together before exposing Terminal operations.
       const [rows] = await pool.query(
         `SELECT ap.code FROM USER_ROLES ur JOIN ROLES r ON r.role_id = ur.role_id
          LEFT JOIN USER_ADMIN_PERMISSIONS uap ON uap.user_id = ur.user_id

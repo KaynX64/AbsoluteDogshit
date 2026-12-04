@@ -309,7 +309,7 @@ export default function NurseConsole({
       // The reminder worker flips appointments to 'no_show' every 60s and
       // emits appointment:status_changed. Keep the tile live as that happens.
       on('appointment:status_changed', (evt: { status?: string }) => {
-        if (evt?.status === 'no_show') fetchNoShowCount();
+        if (!evt?.status || evt.status === 'no_show') fetchNoShowCount();
         if (viewMode === 'expected') fetchExpected();
       });
 

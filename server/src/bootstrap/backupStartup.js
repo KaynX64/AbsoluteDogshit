@@ -21,6 +21,7 @@ function usesLocalComposeStores() {
 
 // Share the scheduler's saved state and avoid replacing an already running container.
 export async function ensureBackupScheduler(signal, { showStatus = false } = {}) {
+  if (process.env.NODE_ENV === 'production' || process.env.VALETUDO_SUPERVISED === '1') return;
   const autoStart = process.env.BACKUP_AUTO_START !== 'false';
   if (signal.aborted || (!autoStart && !showStatus) || !usesLocalComposeStores()) return;
 

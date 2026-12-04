@@ -26,6 +26,8 @@ try {
       [email, passwordHash, firstName, lastName],
     );
     await connection.execute('INSERT INTO USER_ROLES (user_id, role_id) VALUES (?, ?)', [insertId, role.role_id]);
+    await connection.execute(`INSERT INTO USER_ADMIN_PERMISSIONS (user_id, permission_id)
+      SELECT ?, permission_id FROM ADMIN_PERMISSIONS WHERE code = 'SUPER_ADMIN'`, [insertId]);
   }, { readCommitted: true });
   console.log('Created the initial administrator.');
 } catch (error) {

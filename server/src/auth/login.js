@@ -148,7 +148,7 @@ async function loginWithPassword(req, res, authMethod) {
   try {
     const [users] = await pool.query(
       `SELECT user_id, email, first_name, last_name, password_hash,
-              is_active, deleted_at, theme_mode, theme_preset FROM USERS WHERE email = ?`,
+              is_active, deleted_at, session_version, theme_mode, theme_preset FROM USERS WHERE email = ?`,
       [normalizedEmail]
     );
 
@@ -212,7 +212,7 @@ export async function completeLogin(req, res, user, authMethod, verifiedRoles) {
     }
   }
 
-  // 3. Issue JWT Token (Valid 24 hours) with unique JTI for Redis revocation tracking
+  // 3. Issue JWT Token (Valid 24 hours) with a durable account version and individual logout identifier
   const jti = crypto.randomUUID();
   const token = jwt.sign(
     {
@@ -221,6 +221,7 @@ export async function completeLogin(req, res, user, authMethod, verifiedRoles) {
       roles: roleCodes,
       auth_method: authMethod,
       purpose: SESSION_PURPOSE,
+      session_version: user.session_version,
       jti,
     },
     JWT_SECRET,

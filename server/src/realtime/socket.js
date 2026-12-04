@@ -3,8 +3,7 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../utils/secrets.js';
-import { redis, isRedisActive } from '../utils/redisClient.js';
-import { isSessionAccountActive, sessionBlocklistKey } from '../auth/session.js';
+import { isSessionAccountActive } from '../auth/session.js';
 import { sessionAuthenticationAllowed } from '../auth/loginPolicy.js';
 
 // Attach Socket.IO to the HTTP server and register authentication and connection handlers.
@@ -39,25 +38,12 @@ export function attachRealtime(server, { isHttps, isOriginAllowed }) {
       if (err || !user) {
         return next(new Error('Invalid or expired WebSocket authentication token.'));
       }
-      if (!sessionAuthenticationAllowed(user)) {
+      if (!sessionAuthenticationAllowed(user) || !Number.isSafeInteger(user.exp)) {
         return next(new Error('Session is no longer valid. Please sign in again.'));
       }
 
-      // Check Redis token revocation blacklist
-      if (isRedisActive()) {
-        try {
-          const blacklistKey = sessionBlocklistKey(user, token);
-          const isRevoked = await redis.get(blacklistKey);
-          if (isRevoked) {
-            return next(new Error('WebSocket session revoked. Please re-authenticate.'));
-          }
-        } catch (redisErr) {
-          console.error('[Socket.IO Revocation Check Warning]:', redisErr.message);
-        }
-      }
-
       try {
-        if (!(await isSessionAccountActive(user.user_id))) {
+        if (!(await isSessionAccountActive(user))) {
           return next(new Error('WebSocket account is no longer active.'));
         }
       } catch (accountErr) {
@@ -72,6 +58,9 @@ export function attachRealtime(server, { isHttps, isOriginAllowed }) {
 
   // Join the authenticated user and applicable desktop window rooms and record connection time.
   io.on('connection', (socket) => {
+    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, socket.user.exp * 1000 - Date.now()));
+    expiry.unref();
+    socket.once('disconnect', () => clearTimeout(expiry));
     socket.data.connectedAt = Date.now();
     const userEmail = socket.user?.email || 'Authenticated User';
     const userId = socket.user?.user_id;

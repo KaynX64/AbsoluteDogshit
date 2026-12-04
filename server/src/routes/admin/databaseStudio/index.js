@@ -21,7 +21,7 @@ async function requireWritableTable(req, res, next) {
 }
 
 // Attach Database Studio read and write handlers with their shared access gates.
-export function registerDatabaseStudioRoutes(router) {
+export function registerDatabaseStudioRoutes(router, io) {
   registerDatabaseStudioReads(router, requireDatabaseAccess);
-  registerDatabaseStudioWrites(router, requireDatabaseAccess, requireWritableTable);
+  registerDatabaseStudioWrites(router, requireDatabaseAccess, requireWritableTable, io);
 }

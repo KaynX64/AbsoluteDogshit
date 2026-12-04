@@ -7,7 +7,7 @@ import { normalizeValue, auditSafe, assertKnownColumns, assertPrimaryKey, protec
 import { getTableColumns } from './schema.js';
 
 // Mount guarded and audited Database Studio row writes.
-export function registerDatabaseStudioWrites(router, requireDatabaseAccess, requireWritableTable) {
+export function registerDatabaseStudioWrites(router, requireDatabaseAccess, requireWritableTable, io) {
   // 3. POST /api/admin/db/tables/:table/rows
   // Validate and insert a row and save its audit entry in the same transaction.
   router.post('/db/tables/:table/rows', requireDatabaseAccess, requireWritableTable, async (req, res) => {
@@ -44,7 +44,11 @@ export function registerDatabaseStudioWrites(router, requireDatabaseAccess, requ
         ipAddress: req.ip,
       });
 
+      if (tableName.toUpperCase() === 'USER_ROLES') {
+        await connection.query('UPDATE USERS SET session_version = session_version + 1 WHERE user_id = ?', [safeData.user_id]);
+      }
       await connection.commit();
+      if (tableName.toUpperCase() === 'USER_ROLES') io?.in(`user:${safeData.user_id}`).disconnectSockets(true);
       res.status(201).json({ message: 'Record inserted successfully.', insertId: insertResult.insertId });
     } catch (error) {
       await connection.rollback();
@@ -103,6 +107,12 @@ export function registerDatabaseStudioWrites(router, requireDatabaseAccess, requ
         return res.json({ message: 'No changes detected.', affectedRows: 0 });
       }
 
+      if (tableName.toUpperCase() === 'USERS') {
+        if (Object.hasOwn(writeData, 'session_version')) throw fail('Session versions are managed by the server.');
+        if (['password_hash', 'is_active', 'deleted_at'].some(col => Object.hasOwn(writeData, col))) {
+          writeData.session_version = oldRow.session_version + 1;
+        }
+      }
       const bumpVersion = shouldBumpVersion(names, writeData);
       const [result] = bumpVersion
         ? await connection.query(`UPDATE ?? SET ?, ?? = ?? + 1 WHERE ${pkClauses}`, [
@@ -131,7 +141,11 @@ export function registerDatabaseStudioWrites(router, requireDatabaseAccess, requ
         ipAddress: req.ip,
       });
 
+      if (tableName.toUpperCase() === 'USER_ROLES') {
+        await connection.query('UPDATE USERS SET session_version = session_version + 1 WHERE user_id = ?', [oldRow.user_id]);
+      }
       await connection.commit();
+      if (writeData.session_version || tableName.toUpperCase() === 'USER_ROLES') io?.in(`user:${oldRow.user_id}`).disconnectSockets(true);
       res.json({ message: `Row in ${tableName} updated successfully.`, affectedRows: result.affectedRows });
     } catch (error) {
       await connection.rollback();
@@ -201,7 +215,11 @@ export function registerDatabaseStudioWrites(router, requireDatabaseAccess, requ
         ipAddress: req.ip,
       });
 
+      if (tableName.toUpperCase() === 'USER_ROLES') {
+        await connection.query('UPDATE USERS SET session_version = session_version + 1 WHERE user_id = ?', [existing[0].user_id]);
+      }
       await connection.commit();
+      if (['USERS', 'USER_ROLES'].includes(tableName.toUpperCase())) io?.in(`user:${existing[0].user_id}`).disconnectSockets(true);
       res.json({
         message: mode === 'soft'
           ? `Record in ${tableName} archived (soft-deleted).`

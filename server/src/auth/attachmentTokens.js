@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../utils/secrets.js';
 import { redis, isRedisActive } from '../utils/redisClient.js';
 import crypto from 'crypto';
+import { isSessionAccountActive } from './session.js';
 import { authenticateToken } from './middleware.js';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -23,17 +24,22 @@ const DOWNLOAD_TOKEN_PURPOSE = 'EMR_ATTACHMENT_DOWNLOAD';
 
 // Sign an expiring token for a specific attachment and user.
 export function issueAttachmentDownloadToken(user, attachmentId) {
-  return jwt.sign(
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = Math.min(user.exp, now + DOWNLOAD_TOKEN_TTL_SECONDS);
+  const token = jwt.sign(
     {
       purpose: DOWNLOAD_TOKEN_PURPOSE,
       user_id: user.user_id,
       roles: user.roles || [],
+      session_version: user.session_version,
+      session_jti: user.jti,
+      exp: expiresAt,
       att: Number(attachmentId),
       jti: crypto.randomUUID(),
     },
     JWT_SECRET,
-    { expiresIn: DOWNLOAD_TOKEN_TTL_SECONDS }
   );
+  return { token, expiresInSeconds: Math.max(0, expiresAt - now) };
 }
 
 // Single-use tracking: Redis SET NX EX when available, process-local Map as
@@ -108,6 +114,10 @@ export async function authenticateAttachmentDownload(req, res, next) {
   // The token is bound to exactly one attachment.
   if (Number(payload.att) !== Number(req.params.attachmentId)) {
     return res.status(403).json({ error: 'Download token is not valid for this file.' });
+  }
+
+  if (!(await isSessionAccountActive({ ...payload, jti: payload.session_jti }))) {
+    return res.status(401).json({ error: 'Session expired. Sign in again.' });
   }
 
   // Enforce single use (replay protection).

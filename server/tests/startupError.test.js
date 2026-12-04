@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { StartupError, describeStartupError } from '../src/bootstrap/startupError.js';
+import { verifyMigrations } from '../src/db/migrate.js';
+
+test('an incomplete migration ledger produces actionable startup diagnostics', async () => {
+  const pool = { query: async () => [[]] };
+  await assert.rejects(verifyMigrations(pool), error => {
+    assert.match(describeStartupError(error), /run npm run migrate with the migration account/);
+    return true;
+  });
+});
 
 test('startup diagnostics show trusted migration context and safe driver codes', () => {
   const driver = Object.assign(new Error('SQL contains private patient values and a password'), {

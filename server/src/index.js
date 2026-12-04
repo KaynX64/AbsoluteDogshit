@@ -5,6 +5,7 @@ import { createApp, createOriginCheck, mountApiRoutes } from './app.js';
 import { createHttpServer } from './server.js';
 import { attachRealtime } from './realtime/socket.js';
 import { startServer } from './bootstrap/startup.js';
+import { describeStartupError } from './bootstrap/startupError.js';
 import { closeDependencies } from './bootstrap/dependencies.js';
 import { drainServer } from './bootstrap/shutdown.js';
 import { ensureBackupScheduler } from './bootstrap/backupStartup.js';
@@ -70,7 +71,7 @@ try {
   }
 } catch (error) {
   if (!startupController.signal.aborted || error !== startupController.signal.reason) {
-    console.error('[startup] Server initialization failed.', error?.code || error?.name);
+    console.error('[startup] Server initialization failed.', describeStartupError(error));
     process.exitCode = 1;
   }
   await shutdown();

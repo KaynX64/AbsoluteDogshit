@@ -6,7 +6,7 @@ import { requirePermission } from '../../../middleware/rbac.js';
 import { logAudit } from '../../../utils/auditLogger.js';
 
 // Mount the administrator role change endpoint.
-export function registerRoleUpdates(router) {
+export function registerRoleUpdates(router, io) {
   // Validate the new role and respond with the saved role change.
   router.patch('/users/:id/role', requirePermission('USERS_MANAGE'), async (req, res) => {
     const { id: targetUserId } = req.params;
@@ -29,6 +29,7 @@ export function registerRoleUpdates(router) {
           ipAddress: req.ip,
         });
       });
+      io?.in(`user:${targetUserId}`).disconnectSockets(true);
       res.json({ message: `User #${targetUserId} updated to role ${role}.` });
     } catch (error) {
       res.status(error.status || 400).json({ error: error.message });

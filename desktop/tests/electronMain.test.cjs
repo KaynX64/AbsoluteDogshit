@@ -69,6 +69,7 @@ test('offline IPC caches, queues, and completes mutations using the existing SQL
   assert.equal((await call('offline-get-emr-history', 1))[0].is_draft, 1);
   assert.equal((await call('offline-get-pending-mutations'))[0].client_mutation_id, 'fixture-mutation');
   call('offline-set-account', 3);
+  assert.deepEqual(await call('offline-search-patients', 'Synthetic'), []);
   assert.deepEqual(await call('offline-get-pending-mutations'), []);
   assert.deepEqual(await call('offline-get-emr-history', 1), []);
   call('offline-set-account', 2);

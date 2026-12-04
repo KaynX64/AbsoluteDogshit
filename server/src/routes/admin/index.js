@@ -28,15 +28,15 @@ export default function adminRouter(io, restart) {
   registerPermissionReadRoutes(router);
   registerUserHealthProfileRoute(router);
   registerPhiAccessLogRoute(router);
-  registerRoleUpdates(router);
-  registerAccountProfileUpdates(router);
-  registerAccountCredentialRoutes(router);
+  registerRoleUpdates(router, io);
+  registerAccountProfileUpdates(router, io);
+  registerAccountCredentialRoutes(router, io);
   registerResponderManagementRoutes(router);
   registerPermissionUpdateRoute(router);
   registerStaffAnalyticsRoutes(router);
   registerAuditAndTelemetryRoutes(router);
   registerPresenceRoutes(router, io);
-  registerDatabaseStudioRoutes(router);
+  registerDatabaseStudioRoutes(router, io);
 
   return router;
 }

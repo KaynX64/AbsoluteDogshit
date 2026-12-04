@@ -27,6 +27,9 @@ INSERT INTO `USER_ROLES` (`user_id`, `role_id`) VALUES
 (7, 2), -- Faculty
 (8, 8); -- Non-Teaching / Support Staff
 
+INSERT INTO USER_ADMIN_PERMISSIONS (user_id, permission_id)
+SELECT 1, permission_id FROM ADMIN_PERMISSIONS WHERE code = 'SUPER_ADMIN';
+
 -- STUDENT_PROFILES
 INSERT INTO `STUDENT_PROFILES` (`user_id`, `student_no`, `course`, `year_level`) VALUES
 (5, '22-LN-0123', 'BS Information Technology', 3);

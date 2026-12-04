@@ -86,6 +86,9 @@ Three alternating packaged runs reduced initial JavaScript from 770 KB to 336 KB
 
 ## Offline storage
 
+Install the updated API before deploying this desktop version. Each signed-in window must complete an authorized sync page before it can search cached patients or read downloaded encounters. Those records remain available during connectivity loss in the same session. Signing in again rebuilds the permitted record list. At the first database open in each process, the desktop clears previously imported server rows. Pending encounter drafts stay bound to their author.
+
+
 Electron stores cached patient and encounter data and queued changes in `userData/valetudo_data/valetudo_offline_encrypted.db` using the SQLCipher mode of SQLite3 Multiple Ciphers. Electron's `safeStorage` protects the database key with Windows DPAPI. Keep the encrypted database and its wrapped key together for recovery under the same Windows profile. The application preserves queued changes when key access fails. Applications running under the same Windows user share that OS trust boundary.
 
 The upgrade copies and verifies the old SQLite database, then removes the old file and its SQLite sidecars. On sign-in it imports the previous `localStorage` mirror by mutation ID before clearing that key. It preserves legacy rows whose owner is unknown. For unowned encounter creations, the server verifies appointment assignment before the desktop associates the row with the signed-in clinician. Other unassigned entries stay in encrypted storage for supervised recovery. The top-bar **Discard** action permanently removes unsynced, unassigned local changes and their orphaned drafts; use it only after confirming they are disposable test or stale data. Assigned and synced changes are not affected. Deleting the legacy files and clearing browser storage removes live references. Earlier backups and underlying storage remnants need their own retention or cleanup process.

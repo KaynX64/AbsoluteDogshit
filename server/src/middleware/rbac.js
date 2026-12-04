@@ -23,8 +23,7 @@ export function requireRoles(...allowedRoles) {
    Semantics:
    • Applies to every account holding ADMIN, including multi-role accounts.
    • Shared endpoints may explicitly allow a non-admin clinical role.
-   • An ADMIN user with NO grant rows keeps FULL access (legacy default —
-     every administrator created before this feature is unaffected).
+   • An ADMIN user without grants has no administrator permissions.
    • An ADMIN user holding the SUPER_ADMIN sentinel keeps FULL access.
    • Any other ADMIN user is limited to exactly the codes granted.
 
@@ -32,13 +31,15 @@ export function requireRoles(...allowedRoles) {
    grants and revocations take effect immediately (no token re-issue needed).
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/** Fetch a user's raw granted admin-permission codes (empty array = legacy full access). */
+/** Fetch a user's raw granted admin-permission codes (empty array = no grants). */
 export async function getAdminPermissionCodes(userId, connection = pool) {
   const [rows] = await connection.query(
     `SELECT ap.code
      FROM ADMIN_PERMISSIONS ap
      INNER JOIN USER_ADMIN_PERMISSIONS uap ON ap.permission_id = uap.permission_id
-     WHERE uap.user_id = ?`,
+     WHERE uap.user_id = ? AND EXISTS (
+       SELECT 1 FROM USER_ROLES ur JOIN ROLES r ON r.role_id = ur.role_id
+       WHERE ur.user_id = uap.user_id AND r.code = 'ADMIN')`,
     [userId]
   );
   // Extract the administrator permission codes from the query result.
@@ -48,7 +49,7 @@ export async function getAdminPermissionCodes(userId, connection = pool) {
 /**
  * Resolve the EFFECTIVE permission state of an ADMIN user.
  * Returns { isSuper, codes }:
- *   isSuper = true  → full access (no grant rows at all, or SUPER_ADMIN granted)
+ *   isSuper = true  → full access (SUPER_ADMIN granted)
  *   isSuper = false → limited to `codes` (never includes SUPER_ADMIN)
  */
 export async function resolveAdminPermissions(userId, connection = pool) {
@@ -57,7 +58,7 @@ export async function resolveAdminPermissions(userId, connection = pool) {
 
 // Interpret stored administrator codes as Super Admin access or explicit grants.
 export function classifyAdminPermissions(codes) {
-  const isSuper = codes.length === 0 || codes.includes('SUPER_ADMIN');
+  const isSuper = codes.includes('SUPER_ADMIN');
   // Keep individual grants apart from the Super Admin marker.
   return { isSuper, codes: isSuper ? ['SUPER_ADMIN'] : codes.filter((c) => c !== 'SUPER_ADMIN') };
 }
@@ -68,7 +69,7 @@ export function classifyAdminPermissions(codes) {
  *
  * Behaviour:
  *   • Accounts without ADMIN need an explicitly allowed non-admin role.
- *   • Super admins (legacy no-rows or explicit SUPER_ADMIN) pass.
+ *   • Super admins (explicit SUPER_ADMIN) pass.
  *   • Limited admins must hold the requested code.
  */
 export function requirePermission(code, { nonAdminRoles = [] } = {}) {

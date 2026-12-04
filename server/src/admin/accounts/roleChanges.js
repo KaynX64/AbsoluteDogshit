@@ -54,6 +54,7 @@ export async function changeAccountRole(connection, { userId, role, access, lice
     }
   }
 
+  await connection.query('UPDATE USERS SET session_version = session_version + 1 WHERE user_id = ?', [userId]);
   await connection.query('DELETE FROM USER_ROLES WHERE user_id = ?', [userId]);
   await connection.query('INSERT INTO USER_ROLES (user_id, role_id) VALUES (?, ?)', [userId, selected.role_id]);
   if (role !== previousRole) {

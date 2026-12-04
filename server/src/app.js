@@ -100,14 +100,14 @@ export function createApp({ isOriginAllowed = createOriginCheck() } = {}) {
     //     same-origin asset, drop 'unsafe-inline' to harden this further.
     //   • style-src 'unsafe-inline' — the page's inline <style> block and
     //     style="" attributes.
-    //   • img-src data: + https://api.qrserver.com — the inline SVG favicon
-    //     and the third-party QR seal renderer the page depends on.
+    //   • img-src data: — the inline SVG favicon
+    //     and the locally generated clearance seal.
     //   • object-src 'none' / base-uri 'self' / form-action 'self' /
     //     frame-ancestors 'none' — hardening: no plugin content, no <base>
     //     or form hijacking, and no embedding (matches X-Frame-Options).
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://api.qrserver.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     );
     next();
   });

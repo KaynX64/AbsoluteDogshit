@@ -1,19 +1,16 @@
-// Validates password changes, updates the credential, and attempts to revoke the current session.
+// Validates password changes, updates the credential, and invalidates all sessions.
 
 import bcrypt from 'bcryptjs';
 import { pool } from '../db/pool.js';
 import { inTransaction } from '../db/transaction.js';
-import { disconnectSessionSockets } from '../realtime/presence.js';
 import { logAudit } from '../utils/auditLogger.js';
-import { redis, isRedisActive } from '../utils/redisClient.js';
 import { evaluatePasswordStrength } from '../utils/passwordPolicy.js';
-import { sessionBlocklistKey } from './session.js';
 import { removePushDevice } from '../emergency/deviceDelivery.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // CHANGE PASSWORD
 // ─────────────────────────────────────────────────────────────────────────
-// Verify the current password and apply the credential change and current session cleanup.
+// Verify the current password and apply the credential change and account session cleanup.
 export async function changePassword(req, res, io) {
   const userId = req.user.user_id;
   const { currentPassword, newPassword } = req.body;
@@ -83,7 +80,7 @@ export async function changePassword(req, res, io) {
     // Update the password, remove the matching push registration, and audit the change together.
     const changed = await inTransaction(async connection => {
       const [update] = await connection.query(
-        `UPDATE USERS SET password_hash = ?
+        `UPDATE USERS SET password_hash = ?, session_version = session_version + 1
          WHERE user_id = ? AND is_active = 1 AND deleted_at IS NULL
            AND CAST(password_hash AS BINARY) = ?`,
         [newHash, userId, user.password_hash],
@@ -111,17 +108,7 @@ export async function changePassword(req, res, io) {
       return res.status(409).json({ error: 'The account changed. Check your current password and try again.' });
     }
 
-    // Invalidate current JWT in Redis so caller is forced to re-authenticate with new credentials
-    if (req.user && isRedisActive()) {
-      const now = Math.floor(Date.now() / 1000);
-      const remainingSeconds = req.user.exp ? Math.max(req.user.exp - now, 60) : 86400;
-      const blacklistKey = sessionBlocklistKey(req.user, req.token);
-      // Continue with session socket cleanup when Redis revocation fails.
-      await redis
-        .set(blacklistKey, 'revoked_password_change', 'EX', remainingSeconds)
-        .catch(() => {});
-    }
-    disconnectSessionSockets(io, req.user);
+    io?.in(`user:${userId}`).disconnectSockets(true);
 
     res.json({ message: 'Password updated successfully.' });
   } catch (error) {

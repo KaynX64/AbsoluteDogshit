@@ -1,17 +1,16 @@
-// Shares revocation key generation and active account checks between HTTP and Socket.IO.
-
 import { pool } from '../db/pool.js';
 
-// Build the shared Redis revocation key for a signed-in session.
-export function sessionBlocklistKey(user, token) {
-  return 'token:blacklist:' + (user.jti || token);
-}
-
-// Check whether the user account still exists and is active.
-export async function isSessionAccountActive(userId) {
+// Authenticate the signed role set against this account's current roles and credentials.
+// Versionless sessions issued before migration 022 must sign in again.
+export async function isSessionAccountActive(user) {
+  if (!user.jti || !Number.isSafeInteger(user.session_version) || !user.roles?.length) return false;
   const [[account]] = await pool.query(
-    'SELECT is_active, deleted_at FROM USERS WHERE user_id = ?',
-    [userId],
+    `SELECT is_active, deleted_at FROM USERS u
+     WHERE user_id = ? AND session_version = ?
+       AND NOT EXISTS (SELECT 1 FROM REVOKED_SESSIONS WHERE jti = ?)
+       AND (SELECT COUNT(DISTINCT r.code) FROM USER_ROLES ur JOIN ROLES r ON r.role_id = ur.role_id
+            WHERE ur.user_id = u.user_id AND r.code IN (?)) = ?`,
+    [user.user_id, user.session_version, user.jti, user.roles, user.roles.length],
   );
   return Boolean(account?.is_active && !account.deleted_at);
 }

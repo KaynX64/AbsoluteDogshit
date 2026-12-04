@@ -5,7 +5,7 @@ import { loginRoles } from '../loginRoles.js';
 export async function bindGoogleAccount(connection, { email, subject }) {
   const [[user]] = await connection.query(
     `SELECT user_id, email, first_name, last_name, is_active, deleted_at,
-            google_subject, theme_mode, theme_preset
+            google_subject, session_version, theme_mode, theme_preset
        FROM USERS WHERE email = ? FOR UPDATE`, [email],
   );
   if (!user || user.email.toLowerCase() !== email ||

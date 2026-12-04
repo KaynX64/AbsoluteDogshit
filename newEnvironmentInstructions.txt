@@ -1,0 +1,92 @@
+Valetudo HealthLink server setup (Windows)
+==========================================
+
+Open PowerShell in the repository folder, where setup-local-api.bat is.
+Use A to update a local server that already has data. Use B for a new,
+empty local setup. For production, follow server/docs/migrations/PRODUCTION-SECURITY.md.
+
+A. Update an existing local server
+----------------------------------
+1. Stop the old API with Ctrl+C in its terminal. Back up the database and
+   MinIO files before upgrading. See README.md under "Daily MySQL and MinIO backups".
+
+2. Keep your existing server/.env, especially ENCRYPTION_KEY and ENCRYPTION_SALT.
+   These values are needed to read existing data. Keep your working TLS files
+   in server/certs/ and leave your existing MySQL database in place.
+
+3. In the repository-root .env, set MYSQL_ROOT_PASSWORD to the current MySQL
+   root password. Fill in REDIS_PASSWORD, MINIO_ROOT_USER, and MINIO_ROOT_PASSWORD
+   using your current local service settings. If root .env is missing, first run:
+
+       Copy-Item .env.example .env
+
+4. Start the local services, then continue to C.
+
+       docker compose up -d
+
+B. Set up a new local server
+----------------------------
+1. Install Node.js 22 or newer, Docker Desktop with Compose, and OpenSSL.
+   Start Docker Desktop. Copy the two config templates:
+
+       Copy-Item .env.example .env
+       Copy-Item server/.env.example server/.env
+
+2. Edit the root .env. Set MYSQL_ROOT_PASSWORD, REDIS_PASSWORD, MINIO_ROOT_USER,
+   and MINIO_ROOT_PASSWORD to private values. Start the services:
+
+       docker compose up -d
+
+3. Edit server/.env:
+   - Run `openssl rand -hex 32` three times. Use a different result for each
+     of ENCRYPTION_KEY, ENCRYPTION_SALT, and JWT_SECRET.
+   - Match REDIS_PASSWORD to the root .env. Set S3_ACCESS_KEY and S3_SECRET_KEY
+     to the credentials for your local MinIO bucket. For disposable development
+     using the Compose MinIO login, these are MINIO_ROOT_USER and MINIO_ROOT_PASSWORD.
+   - Keep the default database host, port, and name. Leave DB_PASSWORD blank
+     for the setup script to fill in.
+   - Set PUBLIC_API_BASE_URL to https://localhost:5000 for this PC only. For
+     other devices, use the server PC's reachable HTTPS address.
+
+4. Load the base schema once, on an empty database only. This SQL file drops
+   tables if they already exist. Wait for MySQL to finish starting, then run:
+
+       docker compose cp server/schema.sql mysql:/tmp/healthlink-schema.sql
+       docker compose exec mysql mysql -u root -p
+
+   Enter the MySQL root password from the root .env when prompted. At the
+   mysql> prompt, run:
+
+       SOURCE /tmp/healthlink-schema.sql;
+       EXIT;
+
+5. Generate the HTTPS files if you don't already have a working pair. If other
+   devices will connect using the server PC's LAN IP, add ,IP:<LAN-IP> inside
+   the final quoted argument below, replacing <LAN-IP> with the real address.
+
+       New-Item -ItemType Directory -Force server/certs
+       openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout server/certs/key.pem -out server/certs/cert.pem -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+
+C. Configure the API account and start the server
+------------------------------------------------
+1. From the repository root, install the server dependencies and run setup:
+
+       Set-Location server
+       npm install
+       Set-Location ..
+       .\setup-local-api.bat
+
+   The script sets up the valetudo_app MySQL account, applies pending local
+   migrations, saves the API credentials in server/.env, and runs npm start.
+   For setup without starting the API, run .\setup-local-api.bat -SetupOnly.
+
+2. Wait for the terminal to say the API is running on HTTPS/WSS port 5000.
+   Open https://localhost:5000/api/ping and look for "ok": true. The browser
+   may ask you to trust your local development certificate. If you set a custom
+   PORT in server/.env, use that port in the URL.
+
+3. If this is an empty database and you need a desktop login, follow the
+   "Initial administrator" steps in server/docs/migrations/MIGRATION-PLAN.md.
+
+After setup, you can start the server with .\setup-local-api.bat or run
+npm start from server/. Keep both .env files and the TLS private key local.

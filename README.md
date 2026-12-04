@@ -248,7 +248,7 @@ docker compose up -d
 if (-not (Test-Path server/.env)) { Copy-Item server/.env.example server/.env }
 ```
 
-Configure `server/.env` and generate the TLS certificate. Use `server/schema.sql` for an empty database and `npm run migrate` from `server/` for an existing one. [Server bootstrap](docs/agent-guidance/AGENTS-01.md#bootstrap-a-dev-machine-order-matters) · [Initial administrator](server/docs/migrations/MIGRATION-PLAN.md#initial-administrator) · [Migrations](server/docs/migrations/MIGRATION-PLAN.md)
+Configure `server/.env` and generate the TLS certificate. For production, provision separate API and migration database accounts and follow the [migration 022 rollout](server/docs/migrations/PRODUCTION-SECURITY.md). Use `server/schema.sql` for an empty database and `npm run migrate` from `server/` for an existing one. [Server bootstrap](docs/agent-guidance/AGENTS-01.md#bootstrap-a-dev-machine-order-matters) · [Initial administrator](server/docs/migrations/MIGRATION-PLAN.md#initial-administrator) · [Migrations](server/docs/migrations/MIGRATION-PLAN.md)
 
 ```powershell
 Set-Location server
@@ -257,6 +257,16 @@ npm run dev
 ```
 
 The API defaults to `https://localhost:5000`. `GET /api/ping` should return `ok: true`. [Development certificate setup](docs/agent-guidance/AGENTS-01.md#bootstrap-a-dev-machine-order-matters)
+
+#### Use `npm start` on a Windows development machine
+
+With local MySQL running, the base schema loaded, and the API environment, TLS files and npm dependencies set up, run this from the repository root.
+
+```powershell
+.\setup-local-api.bat
+```
+
+The script uses `MYSQL_ROOT_PASSWORD` from the repository-root `.env` to create `valetudo_app` for the API's MySQL client address and apply any pending local migrations. It saves the generated runtime password in `server/.env` and launches `npm start`. Rerunning setup verifies existing credentials without rotating the password. Add `-SetupOnly` to configure and verify the database without starting the API.
 
 ### 🖥️ 2. Run the desktop console
 
@@ -284,9 +294,17 @@ flutter run --dart-define=API_BASE_URL=https://10.0.2.2:5000
 
 ## Daily MySQL and MinIO backups
 
-The backup service uses the data already in MySQL and MinIO. If the stack uses custom MinIO root credentials, set `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` in the ignored `.env` next to `docker-compose.yml` so MinIO and the backup service use the same credentials.
+Set unique MySQL root, Redis and MinIO credentials in the ignored Compose `.env` (`MYSQL_ROOT_PASSWORD`, `REDIS_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`). Existing volumes retain their provisioned identities. Rotate their credentials in the services before switching environment values.
 
-When the API starts with the default local Compose database and MinIO addresses, it checks for the backup scheduler in the background. If the scheduler is absent or stopped and both storage containers are running, the API starts it. Docker errors appear in the server log while the API stays available. Set `BACKUP_AUTO_START=false` in `server/.env` to manage scheduler startup manually.
+On a recovery machine generate an RSA recipient certificate and private key. Keep the private key in a separate recovery vault. Copy only the public certificate to the backup host and set `BACKUP_RECIPIENT_CERT` in the Compose environment to its path.
+
+```sh
+openssl req -x509 -newkey rsa:3072 -keyout backup-recovery.pem -out backup-recipient.crt -days 3650 -subj "/CN=HealthLink backup recovery"
+```
+
+The restore commands take an unlocked recovery key in a restricted temporary file. Retain old recovery keys while backups encrypted to them exist. Protect or re-encrypt existing plaintext backups under the site's retention policy.
+
+When the development API starts with the default local Compose database and MinIO addresses, it checks for the backup scheduler in the background. If the scheduler is absent or stopped and both storage containers are running, the API starts it. Docker errors appear in the server log while the API stays available. Set `BACKUP_AUTO_START=false` in `server/.env` to manage scheduler startup manually.
 
 The server's `npm run dev` terminal shows the next scheduled backup and live progress for scheduled backups and one-off Compose runs. Look for `[backup]` lines for the MySQL export, MinIO copy, archive verification, and the outcome. The terminal follows backups even if you manage scheduler startup manually.
 
@@ -297,7 +315,7 @@ docker compose --profile backup logs --tail 20 backup
 docker compose run --rm --no-deps backup once
 ```
 
-The backup contains a transactional dump of the HealthLink database and the current files from the configured MinIO bucket. Each completed run publishes `valetudo-backup.tar.gz` and `SHA256SUMS` under a timestamped folder in the Git-ignored `backups/` directory. The archive contains `mysql.sql`, `minio/`, and `manifest.txt`. Pause the API and other writers throughout a capture when the database and files need to reflect the same quiet period.
+The backup contains a transactional dump of the HealthLink database and the current files from the configured MinIO bucket. Each completed run publishes an AES-256-GCM encrypted `valetudo-backup.tar.gz.cms` and `SHA256SUMS` under a timestamped folder in the Git-ignored `backups/` directory. The archive contains `mysql.sql`, `minio/`, and `manifest.txt`. Pause the API and other writers throughout a capture when the database and files need to reflect the same quiet period.
 
 Set `BACKUP_DIR` in the Compose environment to choose the host destination. If you customized `S3_BUCKET` or `S3_REGION` in `server/.env`, set the same values in the Compose environment. Completed backups remain until an operator removes them. Store clinic backups on encrypted, access-controlled storage and keep the original `ENCRYPTION_KEY` and `ENCRYPTION_SALT` separately for recovery. [Checksum verification and isolated restore steps](scripts/backup/RESTORE.md)
 

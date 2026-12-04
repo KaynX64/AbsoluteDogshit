@@ -79,7 +79,7 @@ export function registerUserDirectoryRoutes(router, io) {
         // Trim each permission code from the joined grant list.
         const granted = (u.admin_permissions_raw || '').split(',').map((c) => c.trim()).filter(Boolean);
         delete u.admin_permissions_raw;
-        if (granted.length === 0 || granted.includes('SUPER_ADMIN')) {
+        if (granted.includes('SUPER_ADMIN')) {
           return { ...u, admin_permissions: ['SUPER_ADMIN'], admin_archetype: 'super' };
         }
         return { ...u, admin_permissions: granted, admin_archetype: 'limited' };
@@ -183,12 +183,12 @@ export function registerUserDirectoryRoutes(router, io) {
       if (targetRole === 'ADMIN') {
         await requireSuperAdminCaller(req, connection);
         const targetCodes = grantsByUser.get(targetUserId) || [];
-        const targetIsSuper = targetCodes.length === 0 || targetCodes.includes('SUPER_ADMIN');
+        const targetIsSuper = targetCodes.includes('SUPER_ADMIN');
         if (targetRows[0].is_active && targetIsSuper) {
           // Keep administrators whose grants classify them as Super Admins.
           const activeSuperCount = activeAdminRows.filter((row) => {
             const codes = grantsByUser.get(Number(row.user_id)) || [];
-            return codes.length === 0 || codes.includes('SUPER_ADMIN');
+            return codes.includes('SUPER_ADMIN');
           }).length;
           if (activeSuperCount <= 1) {
             throw Object.assign(new Error('The last active Super Admin account cannot be archived.'), { status: 409 });

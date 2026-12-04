@@ -24,7 +24,7 @@ declare global {
     offlineQueueMutation: (mutation: any) => Promise<{ success: boolean; error?: string }>;
     offlineGetPendingMutations: (limit?: number) => Promise<any[]>;
     offlineMarkSynced: (params: { client_mutation_id: string; user_id: number; server_record_id?: number | null }) => Promise<{ success: boolean }>;
-    offlineCacheBootstrap: (data: { patients?: any[]; emrRecords?: any[] }) => Promise<{ success: boolean }>;
+    offlineCacheBootstrap: (data: { patients?: any[]; emrRecords?: any[]; resetScope?: boolean }) => Promise<{ success: boolean }>;
     offlineGetEmrHistory: (patientUserId: number) => Promise<any[]>;
     offlineSearchPatients: (query: string) => Promise<any[]>;
     offlineMarkFailed: (params: { client_mutation_id: string; user_id: number; sync_status: string }) => Promise<{ success: boolean }>;

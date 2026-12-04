@@ -35,6 +35,7 @@ export function registerBookedCheckIn(router, io) {
     }
 
     let nextNum;
+    let doctorId;
     try {
       nextNum = await inTransaction(async connection => {
 
@@ -48,6 +49,7 @@ export function registerBookedCheckIn(router, io) {
         }
 
         const app = appRows[0];
+        doctorId = app.doctor_user_id;
 
         if (app.status !== 'scheduled') {
           throw Object.assign(new Error('Check-in conflict'), { conflict: {
@@ -136,7 +138,8 @@ export function registerBookedCheckIn(router, io) {
 
     await invalidateDailyQueue();
     io?.emit('queue:updated');
-    io?.emit('appointment:status_changed', { appointment_id: appointmentId, status: 'checked_in' });
+    io?.to(`user:${doctorId}`).emit('appointment:status_changed', { appointment_id: appointmentId, status: 'checked_in' });
+    io?.emit('appointment:status_changed', {});
     const queueTicket = `Q-${String(nextNum).padStart(2, '0')}`;
     const arrivalTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     res.json({ message: 'Patient arrival confirmed and admitted to queue.', queueTicket, arrivalTime });

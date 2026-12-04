@@ -73,14 +73,14 @@ test('encrypted drafts are private, revision guarded and never audit narrative t
 
 test('Limited Admin archive grants apply from live roles, including mixed-role accounts', async t => {
   let roles = ['NURSE'], codes = ['USERS_MANAGE'];
-  t.mock.method(pool, 'query', async sql => [sql.includes('USER_ROLES') ? roles.map(code => ({ code })) : codes.map(code => ({ code }))]);
+  t.mock.method(pool, 'query', async sql => [!sql.includes('FROM ADMIN_PERMISSIONS') && sql.includes('USER_ROLES') ? roles.map(code => ({ code })) : codes.map(code => ({ code }))]);
   assert.equal(await canReadFiledReports(42), true);
   roles = ['ADMIN', 'NURSE'];
   assert.equal(await canReadFiledReports(42), false);
   codes.push('INCIDENT_RECORDS_VIEW');
   assert.equal(await canReadFiledReports(42), true);
   codes = [];
-  assert.equal(await canReadFiledReports(42), true);
+  assert.equal(await canReadFiledReports(42), false);
 });
 
 test('report write requests require the supported desktop identifier separately from staff authorization', () => {

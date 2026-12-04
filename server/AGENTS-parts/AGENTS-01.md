@@ -8,9 +8,9 @@
 - `src/app.js` builds Express middleware in order: CORS allow-list, JSON parsing, security headers. Its `mountApiRoutes(app, io, { restart })` function attaches the API and passes the optional restart callback to Admin.
 - `src/server.js` attaches Express to the HTTP(S) transport. TLS uses `server/certs/{cert,key}.pem` and exits on missing certs unless `ALLOW_INSECURE_HTTP=true`.
 - `src/realtime/socket.js` attaches Socket.IO to the same server. HTTP and realtime share the origin check. `index.js` exports `io` and mounts API routes before listening.
-- `src/bootstrap/dependencies.js` runs [versioned migrations](../docs/migrations/MIGRATION-PLAN.md), loads the persisted [server policy](../src/config/SERVER-POLICY.md), and completes the Redis and MinIO startup checks before `startup.js` opens the listener. Redis and MinIO keep their existing degraded-mode behavior. Workers start after the listener opens. SIGINT and SIGTERM stop scheduling, close Socket.IO and HTTP, and wait for active jobs and requests before closing Redis, S3 and MySQL. Shutdown has a 30-second deadline.
+- `src/bootstrap/dependencies.js` checks production migration readiness or applies development [migrations](../docs/migrations/MIGRATION-PLAN.md), loads the persisted [server policy](../src/config/SERVER-POLICY.md), and completes the Redis and MinIO startup checks before `startup.js` opens the listener. Redis and MinIO keep their existing degraded-mode behavior. Workers start after the listener opens. SIGINT and SIGTERM stop scheduling, close Socket.IO and HTTP, and wait for active jobs and requests before closing Redis, S3 and MySQL. Shutdown has a 30-second deadline.
 
-After the API starts, `src/bootstrap/backupStartup.js` asynchronously checks the local Compose backup scheduler. In `npm run dev`, `src/bootstrap/backupStatus.js` follows backup container output for scheduled and one-off runs until the API shuts down. Docker availability never gates API readiness. See the [backup setup](../../README.md#daily-mysql-and-minio-backups).
+After the development API starts, `src/bootstrap/backupStartup.js` asynchronously checks the local Compose backup scheduler. In `npm run dev`, `src/bootstrap/backupStatus.js` follows backup container output for scheduled and one-off runs until the API shuts down. Docker availability never gates API readiness. See the [backup setup](../../README.md#daily-mysql-and-minio-backups).
 
 ## Route map — src/routes/ (mounted under /api in app.js)
 
@@ -32,7 +32,7 @@ After the API starts, `src/bootstrap/backupStartup.js` asynchronously checks the
 
 `app.js` wires the rate-limited `POST /api/auth/login`, `POST /api/auth/mobile/google` and `POST /api/auth/mobile/password` routes, along with pre-consent `GET /api/auth/mobile/session`, `POST /api/auth/logout` and `PUT /api/auth/change-password`. `GET /api/ping` is the desktop liveness probe and needs neither authentication nor the database. `public/verify.html` is the same-origin QR landing page.
 
-`PUT /api/auth/change-password` accepts an optional `installation_id` or legacy `fcm_token`. Logout accepts the same device identifiers. The password update, removal of that account's matching device registration, and audit entry commit together. On success the server disconnects the calling session's sockets.
+`PUT /api/auth/change-password` accepts an optional `installation_id` or legacy `fcm_token`. Logout accepts the same device identifiers. The password update, removal of that account's matching device registration, and audit entry commit together. On success the server invalidates every session for the account and disconnects its sockets.
 
 Routers that emit realtime events receive `io` as a factory argument: `appointmentRoutes(io)` pattern — keep it.
 

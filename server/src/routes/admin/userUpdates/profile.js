@@ -4,7 +4,7 @@ import { updateAccount } from '../../../admin/accounts/updateAccount.js';
 import { requirePermission } from '../../../middleware/rbac.js';
 
 // Mount the account and profile editing endpoint.
-export function registerAccountProfileUpdates(router) {
+export function registerAccountProfileUpdates(router, io) {
   // Validate required identity fields and run the shared audited update workflow.
   router.put('/users/:id', requirePermission('USERS_MANAGE'), async (req, res) => {
     const { first_name, last_name, email } = req.body ?? {};
@@ -14,6 +14,7 @@ export function registerAccountProfileUpdates(router) {
 
     try {
       await updateAccount(Number(req.params.id), req.body, { actorId: req.user.user_id, ipAddress: req.ip });
+      if (req.body.role_code || req.body.is_active !== undefined) io?.in(`user:${Number(req.params.id)}`).disconnectSockets(true);
       res.json({ message: `Account for ${first_name} ${last_name} updated successfully.` });
     } catch (error) {
       console.error('[Admin Profile Update Error]:', error.code || error.name);

@@ -1,6 +1,7 @@
 // Serializes versioned database upgrades and records their progress in the migration ledger.
 
 import { createHash } from 'node:crypto';
+import { StartupError } from '../bootstrap/startupError.js';
 import foundation from './migrations/001-foundation.js';
 import clinicalDocuments from './migrations/002-clinical-documents.js';
 import responders from './migrations/003-qualified-responders.js';
@@ -27,7 +28,9 @@ import mobileGoogleSignIn from './migrations/019-mobile-google-sign-in.js';
 import reviewDemoAccounts from './migrations/020-review-demo-accounts.js';
 import removeDemoAccounts from './migrations/021-remove-demo-account-flag.js';
 
-const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts];
+import sessionSecurity from './migrations/022-session-security.js';
+
+const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts, sessionSecurity];
 const requiredTables = [
   'USERS', 'ROLES', 'USER_ROLES', 'STAFF_PROFILES', 'HEALTH_PROFILES', 'EMERGENCY_ALERTS',
   'PRESCRIPTIONS', 'PRESCRIPTION_ITEMS', 'INVENTORY_LOGS', 'MEDICAL_CLEARANCES', 'AUDIT_LOGS', 'APPOINTMENTS',
@@ -92,6 +95,16 @@ async function applyMigration(connection, migration, entry) {
   }
 }
 
+// A production listener starts only after the separate migration job has finished.
+export async function verifyMigrations(pool) {
+  const [entries] = await pool.query('SELECT version, name, applied_at FROM SCHEMA_MIGRATIONS ORDER BY version');
+  if (entries.length !== migrations.length || entries.some((entry, i) =>
+    !entry.applied_at || entry.version !== migrations[i].version || entry.name !== migrations[i].name)) {
+    throw new StartupError('Verify the migration history and run npm run migrate with the migration account before starting the API.');
+  }
+  await verifyAuditHead(pool);
+}
+
 // Run pending upgrades in order while holding the database migration lock.
 export async function runMigrations(pool) {
   const connection = await pool.getConnection();
@@ -130,7 +143,7 @@ export async function runMigrations(pool) {
         applied += 1;
         console.log('[migrate] Applied ' + migration.version + ' ' + migration.name);
       } catch (cause) {
-        throw new Error('Migration ' + migration.version + ' (' + migration.name + ') failed.', { cause });
+        throw new StartupError('Migration ' + migration.version + ' (' + migration.name + ') failed.', { cause });
       }
     }
     await verifyAuditHead(connection);

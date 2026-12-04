@@ -97,7 +97,7 @@ export function registerBookingCancellation(router, io) {
 
     if (cancelled) {
       await invalidateDailyQueue();
-      io?.emit('appointment:cancelled', { appointment_id: appointmentId });
+      io?.emit('appointment:cancelled', {});
       io?.emit('queue:updated');
       res.json({ message: 'Appointment cancelled successfully.' });
       void sendBookedPatientEmail(cancelled.patient_user_id, cancelled.clinic_date_time, 'cancellation');

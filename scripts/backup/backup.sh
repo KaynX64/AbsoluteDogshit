@@ -51,6 +51,8 @@ capture() {
     : "${MYSQL_ROOT_PASSWORD:?}" "${MYSQL_DATABASE:?}" "${MINIO_ROOT_USER:?}" \
         "${MINIO_ROOT_PASSWORD:?}" "${S3_BUCKET:?}" "${S3_REGION:?}"
 
+    openssl x509 -in /run/backup-recipient.crt -noout >/dev/null || fail 'A readable backup recipient certificate is required.'
+
     exec 9> "$state_root/backup.lock"
     flock -n 9 || fail 'A backup is already running.'
     started=$(date -u +%s)
@@ -88,18 +90,19 @@ capture() {
     fi
 
     log '[3/3] Packaging and verifying the backup'
-    printf 'format=1\nstarted_utc=%s\nfinished_utc=%s\ntrigger=%s\ndatabase=%s\nbucket=%s\n' \
+    printf 'format=2\nstarted_utc=%s\nfinished_utc=%s\ntrigger=%s\ndatabase=%s\nbucket=%s\n' \
         "$(date -u -d "@$started" +%FT%TZ)" "$(date -u +%FT%TZ)" "$trigger" "$MYSQL_DATABASE" "$S3_BUCKET" \
         > "$work_dir/manifest.txt"
-    if ! tar -czf "$stage_dir/valetudo-backup.tar.gz" -C "$work_dir" mysql.sql minio manifest.txt \
-        || ! tar -tzf "$stage_dir/valetudo-backup.tar.gz" >/dev/null \
-        || ! (cd "$stage_dir" && sha256sum valetudo-backup.tar.gz > SHA256SUMS); then
-        fail 'Archive creation or verification failed.'
+    if ! tar -czf - -C "$work_dir" mysql.sql minio manifest.txt |
+        openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER \
+            -out "$stage_dir/valetudo-backup.tar.gz.cms" /run/backup-recipient.crt; then
+        fail 'Archive encryption failed.'
     fi
+    (cd "$stage_dir" && sha256sum valetudo-backup.tar.gz.cms > SHA256SUMS && sha256sum --check --quiet SHA256SUMS) || fail 'Archive verification failed.'
 
     mv -T -- "$stage_dir" "$target" || fail 'Could not publish the archive.'
     stage_dir=
-    log "Backup complete. ${target##*/}/valetudo-backup.tar.gz"
+    log "Backup complete. ${target##*/}/valetudo-backup.tar.gz.cms"
     if [[ $trigger == scheduled ]]; then
         printf '%s\n' "$started" > "$schedule_file.tmp"
         mv -T -- "$schedule_file.tmp" "$schedule_file"

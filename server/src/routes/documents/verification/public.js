@@ -1,6 +1,8 @@
 // Serves the public QR verification page and a limited verification response.
 
 import fs from 'fs';
+import QRCode from 'qrcode';
+import { verificationUrl } from '../../../documents/publicLinks.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from '../../../db/pool.js';
@@ -145,6 +147,7 @@ export function registerPublicVerificationRoutes(router) {
           valid: isValid,
           verified: isValid,
           type: 'MEDICAL_CLEARANCE',
+          ...(isValid && req.query.seal === '1' ? { seal: await QRCode.toDataURL(verificationUrl(qrToken), { width: 160 }) } : {}),
           purpose: c.purpose,
           status: isRevoked ? 'revoked' : isExpired ? 'expired' : c.status,
           revokeReason: null,   // free-text reason may contain medical details — staff only

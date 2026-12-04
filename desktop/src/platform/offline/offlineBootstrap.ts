@@ -15,7 +15,7 @@ export async function saveBootstrapPages(
     if (!response.ok) return null;
     const page = await response.json();
     const { patients, emrRecords, serverTime, nextCursor } = page ?? {};
-    if (!Array.isArray(patients) || !Array.isArray(emrRecords) ||
+    if (page.scopeVersion !== 1 || !Array.isArray(patients) || !Array.isArray(emrRecords) ||
         typeof serverTime !== 'string' || !Number.isFinite(Date.parse(serverTime)) ||
         (watermark !== undefined && serverTime !== watermark) ||
         (cursor !== null && nextCursor === undefined) ||

@@ -9,7 +9,7 @@ export async function publishQueueChange(io, change, { callPatient = false, queu
   await invalidateDailyQueue();
   if (io) {
     if (queueFirst) io.emit('queue:updated');
-    io.emit('appointment:status_changed', change);
+    io.emit('appointment:status_changed', {});
     if (!queueFirst) io.emit('queue:updated');
   }
   if (!callPatient) return;

@@ -79,7 +79,7 @@ async function mountedApi(t) {
 
   // Send an authenticated request to the mounted fixture API.
   const request = (path, { userId = 2, roles = ['DOCTOR'], method = 'GET', json, token, headers = {} } = {}) => {
-    token ??= jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
+    token ??= jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
     return fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
       method,
       signal: AbortSignal.timeout(7_000),
@@ -166,7 +166,7 @@ test('concurrent SOS retries share one audited alert and one dispatch lease', { 
   const { request } = await mountedApi(t);
   const { dispatchPendingSos } = await import('../src/emergency/sosDispatch.js');
   const payload = { client_sos_id: '9'.repeat(32), latitude: 16.0298, longitude: 120.2285 };
-  const submit = (json, userId = 5) => request('/emergency/sos/requests', { userId, roles: ['STUDENT'], method: 'POST', json });
+  const submit = (json, userId = 5) => request('/emergency/sos/requests', { userId, roles: [userId === 7 ? 'FACULTY' : 'STUDENT'], method: 'POST', json });
   const responses = await Promise.all([submit(payload), submit(payload)]);
   assert.deepEqual(responses.map(response => response.status).sort(), [200, 201]);
   const receipts = await Promise.all(responses.map(response => response.json()));
@@ -452,7 +452,7 @@ test('replay commits a mixed batch and concurrent duplicates reuse the recorded 
   const { request } = await mountedApi(t);
   const owned = await request('/sync/legacy-ownership', { method: 'POST', json: { appointmentIds: [1, 2, 3] } });
   assert.deepEqual(await owned.json(), { appointmentIds: [1, 2] });
-  const other = await request('/sync/legacy-ownership', { userId: 7, roles: ['DENTIST'], method: 'POST', json: { appointmentIds: [1, 2] } });
+  const other = await request('/sync/legacy-ownership', { userId: 6, roles: ['DENTIST'], method: 'POST', json: { appointmentIds: [1, 2] } });
   assert.deepEqual(await other.json(), { appointmentIds: [] });
   const denied = await replayMutations([{
     ...appointment, client_mutation_id: 'different-account', payload: { appointment_id: 2, status: 'completed' },
@@ -501,6 +501,7 @@ test('online completion and offline replay racing for the same appointment write
     FROM APPOINTMENTS a JOIN QUEUE q USING (appointment_id) WHERE a.appointment_id = 1`);
   assert.deepEqual(row, { status: 'completed', ticket_status: 'done', records: 1 });
 
+  await db.query("INSERT INTO USER_ROLES (user_id, role_id) SELECT 2, role_id FROM ROLES WHERE code = 'ADMIN'");
   const measurementsSaved = await request('/appointments/2/complete', { method: 'POST', roles: ['ADMIN'], json: {
     ...payload, patient_user_id: 7, vitals: { height: 170, weight: 65 },
   } });
@@ -576,7 +577,7 @@ test('Terminal grants can be assigned at account creation and revoked during the
   });
   const account = await response.json();
   assert.equal(response.status, 201, account.error);
-  const reviewer = { token: jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: account.userId, roles: ['ADMIN'] }, process.env.JWT_SECRET, { expiresIn: '5m' }) };
+  const reviewer = { token: jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: account.userId, roles: ['ADMIN'] }, process.env.JWT_SECRET, { expiresIn: '5m' }) };
   const path = '/admin/operations';
   assert.equal((await request(path, reviewer)).status, 200);
   assert.equal((await request(path + '/restart', { ...reviewer, method: 'POST' })).status, 403);
@@ -666,15 +667,49 @@ test('queue reads pick the latest live prescription and keep the clinic-day boun
   t.diagnostic(`No-show query plan: ${before.type} (${before.key ?? 'no index'}) to ${after.type} (${after.key})`);
 });
 
+test('demotion, credential resets and logout revoke the affected sessions in MySQL', { skip }, async t => {
+  const db = await fixture(t);
+  const { request } = await mountedApi(t);
+  const superAdmin = { userId: 1, roles: ['ADMIN'] };
+  await db.query("INSERT INTO USER_ROLES (user_id,role_id) SELECT 5,role_id FROM ROLES WHERE code='ADMIN'");
+  await db.query("INSERT INTO USER_ADMIN_PERMISSIONS (user_id,permission_id) SELECT 5,permission_id FROM ADMIN_PERMISSIONS WHERE code='TERMINAL_VIEW'");
+  const session = (roles, version) => jwt.sign({
+    purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', jti: randomUUID(),
+    user_id: 5, session_version: version, roles,
+  }, process.env.JWT_SECRET, { expiresIn: '5m' });
+  const admin = { token: session(['STUDENT', 'ADMIN'], 1) };
+  for (const path of ['/sync/bootstrap', '/sync/bootstrap?paging=1']) {
+    assert.equal((await request(path, admin)).status, 403);
+  }
+  const demote = await request('/admin/users/5/role', { ...superAdmin, method: 'PATCH', json: { role_code: 'STUDENT' } });
+  assert.equal(demote.status, 200, await demote.text());
+  assert.equal((await request('/admin/permissions', admin)).status, 401);
+  const first = { token: session(['STUDENT'], 2) };
+  const second = { token: session(['STUDENT'], 2) };
+  assert.equal((await request('/auth/logout', { ...first, method: 'POST', json: {} })).status, 200);
+  assert.equal((await request('/profile/theme', first)).status, 401);
+  assert.equal((await request('/profile/theme', second)).status, 200);
+  const reset = await request('/admin/users/5/reset-password', { ...superAdmin, method: 'POST', json: { newPassword: 'Long!Replacement592' } });
+  assert.equal(reset.status, 200, await reset.text());
+  assert.equal((await request('/profile/theme', second)).status, 401);
+  const recovered = { token: session(['STUDENT'], 3) };
+  const another = { token: session(['STUDENT'], 3) };
+  const change = await request('/auth/change-password', { ...recovered, method: 'PUT', json: {
+    currentPassword: 'Long!Replacement592', newPassword: 'Updated!Credential457',
+  } });
+  assert.equal(change.status, 200, await change.text());
+  for (const prior of [recovered, another]) assert.equal((await request('/profile/theme', prior)).status, 401);
+});
+
 // Verify that paged offline bootstrap drains both streams and defers changes at the watermark.
 test('paged offline bootstrap drains both streams and defers changes at the watermark', { skip }, async t => {
   const db = await fixture(t);
-  const [[{ count: initialUsers }]] = await db.query('SELECT COUNT(*) AS count FROM USERS');
   // Build distinct patient fixture rows for bootstrap pagination.
   const extraPatients = Array.from({ length: 503 }, (_, index) => [`fixture-${index}@example.test`, 'fixture', 'Sync', 'Patient']);
   await db.query('INSERT INTO USERS (email, password_hash, first_name, last_name) VALUES ?', [extraPatients]);
   // Build encounter fixture rows for bootstrap pagination and watermark checks.
-  const encounters = Array.from({ length: 503 }, () => [5, 2, 'fixture complaint', 'fixture diagnosis']);
+  const [assigned] = await db.query("SELECT user_id FROM USERS WHERE email LIKE 'fixture-%@example.test' ORDER BY user_id");
+  const encounters = assigned.map(row => [row.user_id, 2, 'fixture complaint', 'fixture diagnosis']);
   await db.query('INSERT INTO EMR_RECORDS (patient_user_id, doctor_user_id, chief_complaint, diagnosis) VALUES ?', [encounters]);
   await db.query('UPDATE EMR_RECORDS SET updated_at = NOW() - INTERVAL 1 MINUTE');
 
@@ -682,6 +717,11 @@ test('paged offline bootstrap drains both streams and defers changes at the wate
   const first = await (await request('/sync/bootstrap?paging=1')).json();
   assert.equal(first.patients.length, 500);
   assert.equal(first.emrRecords.length, 500);
+  assert.ok(first.patients.every(patient => assigned.some(row => row.user_id === patient.user_id)));
+  const [[audit]] = await db.query("SELECT COUNT(*) AS total FROM PHI_ACCESS_LOGS WHERE user_id = 2 AND patient_user_id IS NOT NULL AND purpose = 'Clinical offline sync'");
+  assert.equal(audit.total, 1000);
+  const nurse = await (await request('/sync/bootstrap', { userId: 3, roles: ['NURSE'] })).json();
+  assert.deepEqual(nurse.emrRecords, []);
   assert.ok(first.nextCursor);
   const pagePath = '/sync/bootstrap?paging=1&cursor=' + encodeURIComponent(first.nextCursor);
   const forbidden = await request(pagePath, { userId: 3, roles: ['NURSE'] });
@@ -694,7 +734,7 @@ test('paged offline bootstrap drains both streams and defers changes at the wate
   assert.equal(second.serverTime, first.serverTime);
   assert.equal(second.nextCursor, null);
   assert.deepEqual(second.emrRecords.map(/* Extract IDs from the second encounter page. */ record => record.emr_id), [501, 502]);
-  assert.equal(new Set([...first.patients, ...second.patients].map(/* Combine IDs from both patient pages for completeness and duplicate checks. */ patient => patient.user_id)).size, initialUsers + 503);
+  assert.equal(new Set([...first.patients, ...second.patients].map(/* Combine IDs from both patient pages for completeness and duplicate checks. */ patient => patient.user_id)).size, assigned.length);
 
   const [[clock]] = await db.query('SELECT UNIX_TIMESTAMP() AS now');
   if (clock.now <= upperTime) await setTimeout(1_050);
@@ -782,7 +822,7 @@ test('new scoped analytics grants are effective and revocable without a new sess
   });
   const account = await response.json();
   assert.equal(response.status, 201, account.error);
-  const reviewer = { token: jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: account.userId, roles: ['ADMIN'] }, process.env.JWT_SECRET, { expiresIn: '5m' }) };
+  const reviewer = { token: jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: account.userId, roles: ['ADMIN'] }, process.env.JWT_SECRET, { expiresIn: '5m' }) };
   const summary = await (await request('/analytics/summary', reviewer)).json();
   assert.deepEqual(summary.scopes, ['ANALYTICS_CLINICAL', 'ANALYTICS_SURVEILLANCE']);
   assert.ok(summary.clinical);
@@ -811,12 +851,10 @@ test('new scoped analytics grants are effective and revocable without a new sess
   assert.equal(csv.status, 200);
   assert.doesNotMatch(await csv.text(), /DIAGNOSES|HEADCOUNT/);
 
-  const doctorToken = jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: 2, roles: ['DOCTOR'] }, process.env.JWT_SECRET, { expiresIn: '5m' });
+  const doctorToken = jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: 2, roles: ['DOCTOR'] }, process.env.JWT_SECRET, { expiresIn: '5m' });
   const roleUpdate = await request('/admin/users/2/role', { ...superAdmin, method: 'PATCH', json: { role_code: 'NURSE' } });
   assert.equal(roleUpdate.status, 200, await roleUpdate.text());
-  const changed = await (await request('/analytics/summary', { token: doctorToken })).json();
-  assert.equal(changed.clinical.topDiagnoses, null);
-  assert.ok(changed.pharmacy.inventory);
+  assert.equal((await request('/analytics/summary', { token: doctorToken })).status, 401);
 });
 
 // Verify that Super Admins can customize, disable and reset staff analytics for existing sessions.
@@ -824,7 +862,7 @@ test('Super Admins can customize, disable and reset staff analytics for existing
   const db = await fixture(t);
   const { request } = await mountedApi(t);
   const superAdmin = { userId: 1, roles: ['ADMIN'] };
-  const nurseToken = jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: 3, roles: ['NURSE'] }, process.env.JWT_SECRET, { expiresIn: '5m' });
+  const nurseToken = jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: 3, roles: ['NURSE'] }, process.env.JWT_SECRET, { expiresIn: '5m' });
   const nurse = { token: nurseToken };
   const path = '/admin/users/3/analytics-permissions';
   // Save an analytics override as the fixture Super Admin.
@@ -1054,7 +1092,7 @@ test('multi-role incident rows stay unique and concurrent responders cannot reve
   await db.query(`INSERT INTO EMERGENCY_ALERTS (alert_id, user_id, location, location_label)
     VALUES (1, 5, ST_GeomFromText('POINT(0 0)', 4326), 'Campus gate')`);
   const { request, emit } = await mountedApi(t);
-  const active = await request('/emergency/active', { userId: 7, roles: ['STUDENT'] });
+  const active = await request('/emergency/active', { userId: 7, roles: ['FACULTY'] });
   assert.equal(active.status, 200);
   const rows = await active.json();
   assert.equal(rows.length, 1);
@@ -1066,9 +1104,9 @@ test('multi-role incident rows stay unique and concurrent responders cannot reve
     ...options, method: 'PATCH', json: { status },
   });
   for (const status of ['dispatched', 'resolved', 'false_alarm']) {
-    assert.equal((await change(status, { userId: 7, roles: ['STUDENT'] })).status, 403);
+    assert.equal((await change(status, { userId: 7, roles: ['FACULTY'] })).status, 403);
   }
-  assert.equal((await change('acknowledged', { userId: 7, roles: ['STUDENT'] })).status, 200);
+  assert.equal((await change('acknowledged', { userId: 7, roles: ['FACULTY'] })).status, 200);
   assert.equal((await change('dispatched')).status, 200);
   const stale = await change('acknowledged');
   assert.equal(stale.status, 409);

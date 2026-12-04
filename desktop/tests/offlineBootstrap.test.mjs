@@ -4,7 +4,7 @@ import { saveBootstrapPages } from '../src/platform/offline/offlineBootstrap.ts'
 
 const serverTime = '2026-11-12T10:00:00.000Z';
 const page = (nextCursor, id = 1) => Response.json({
-  serverTime, nextCursor, patients: [{ user_id: id }], emrRecords: [{ emr_id: id }],
+  serverTime, nextCursor, scopeVersion: 1, patients: [{ user_id: id }], emrRecords: [{ emr_id: id }],
 });
 
 test('publishes a checkpoint only after saving every page', async () => {

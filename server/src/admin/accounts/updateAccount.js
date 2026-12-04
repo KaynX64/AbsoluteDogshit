@@ -36,13 +36,14 @@ export function updateAccount(targetUserId, fields, { actorId, ipAddress }) {
     // 2. Update core USERS identity record
     await connection.query(
       `UPDATE USERS
-     SET first_name = ?, last_name = ?, email = ?, phone = ?, is_active = ?, version = version + 1
+     SET first_name = ?, last_name = ?, email = ?, phone = ?, session_version = session_version + (is_active <> ?), is_active = ?, version = version + 1
      WHERE user_id = ?`,
       [
         first_name.trim(),
         last_name.trim(),
         email.trim(),
         phone ? phone.trim() : null,
+        nextActive,
         nextActive,
         targetUserId,
       ]

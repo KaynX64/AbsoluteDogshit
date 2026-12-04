@@ -9,12 +9,7 @@ export function processAppointmentNoShows(io, signal) {
   const { graceMinutes } = getServerPolicy().limits.noShow;
   return drainDueBatches(() => markDueAppointmentsNoShow(graceMinutes), ids => {
     console.log(`[Auto-No-Show] Marked ${ids.length} appointment(s) as no-show.`);
-    for (const id of ids) {
-      io?.emit('appointment:status_changed', {
-        appointment_id: id,
-        status: 'no_show',
-      });
-    }
+    io?.emit('appointment:status_changed', {});
     io?.emit('queue:updated');
   }, signal);
 }

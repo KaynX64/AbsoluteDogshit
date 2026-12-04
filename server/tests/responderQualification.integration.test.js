@@ -44,8 +44,15 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     }));
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    const request = (userId, path, method = 'GET', body) => fetch(`http://127.0.0.1:${server.address().port}/qualifications${path}`, { method, headers: { Authorization: 'Bearer ' + jwt.sign({ purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles: ['ADMIN'] }, JWT_SECRET), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) }, body: body == null ? undefined : body instanceof FormData ? body : JSON.stringify(body) });
-    assert.equal((await request(12, '/reviewers')).status, 403, 'A stale ADMIN JWT cannot grant oversight');
+    const request = async (userId, path, method = 'GET', body, claimedRoles) => {
+        const [rows] = await db.query('SELECT r.code FROM USER_ROLES ur JOIN ROLES r USING (role_id) WHERE ur.user_id = ?', [userId]);
+        const token = jwt.sign({ session_version: 1, jti: randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId,
+            roles: claimedRoles ?? rows.map(row => row.code) }, JWT_SECRET, { expiresIn: '5m' });
+        return fetch(`http://127.0.0.1:${server.address().port}/qualifications${path}`, { method,
+            headers: { Authorization: 'Bearer ' + token, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
+            body: body == null ? undefined : body instanceof FormData ? body : JSON.stringify(body) });
+    };
+    assert.equal((await request(12, '/reviewers', 'GET', undefined, ['ADMIN'])).status, 401, 'A stale ADMIN session is invalid');
     assert.equal((await request(12, '/me')).status, 200);
     assert.equal((await resolveResponderAccess(5)).tier, 'community');
     assert.equal((await resolveResponderAccess(12)).authorized, false);
@@ -159,7 +166,7 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     // Leave version 016 in place to simulate upgrading an existing Stage1 database.
     const [[auditMigration]] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version = 16');
     await db.query('DELETE FROM SCHEMA_MIGRATIONS WHERE version >= 17');
-    assert.equal(await runMigrations(db), 5);
+    assert.equal(await runMigrations(db), 6);
     const [ledger] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version >= 16 ORDER BY version');
     assert.deepEqual(ledger[0], auditMigration);
     assert.equal(ledger[1].version, 17);

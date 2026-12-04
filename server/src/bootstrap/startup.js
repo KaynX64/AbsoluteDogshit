@@ -9,6 +9,7 @@ import { processAppointmentNoShows } from '../workers/noShowWorker.js';
 import { processPrescriptionExpiry } from '../workers/prescriptionExpiryWorker.js';
 import { backfillDocumentPdfs } from '../workers/documentPdfBackfillWorker.js';
 import { initializeDependencies } from './dependencies.js';
+import { StartupError } from './startupError.js';
 import { dispatchPendingSos } from '../emergency/sosDispatch.js';
 import { processResponderQualifications } from '../workers/responderQualificationWorker.js';
 
@@ -18,9 +19,13 @@ export async function startServer(server, { io, isHttps, signal }) {
 
   await initializeDependencies(signal);
   signal.throwIfAborted();
-  const listening = once(server, 'listening');
-  server.listen(port);
-  await listening;
+  try {
+    const listening = once(server, 'listening');
+    server.listen(port);
+    await listening;
+  } catch (cause) {
+    throw new StartupError('Could not open the API listener. Check that PORT is valid, available, and permitted for this account.', { cause });
+  }
   signal.throwIfAborted();
 
   logActiveLimits(getServerPolicy().limits);

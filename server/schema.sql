@@ -56,6 +56,7 @@ DROP TABLE IF EXISTS `STAFF_ANALYTICS_PERMISSIONS`;
 DROP TABLE IF EXISTS `ADMIN_PERMISSIONS`;
 DROP TABLE IF EXISTS `USER_ROLES`;
 DROP TABLE IF EXISTS `ROLES`;
+DROP TABLE IF EXISTS `REVOKED_SESSIONS`;
 DROP TABLE IF EXISTS `USERS`;
 
 SET FOREIGN_KEY_CHECKS = 1;
@@ -73,7 +74,13 @@ CREATE TABLE `SERVER_POLICY` (
 
 INSERT INTO `SERVER_POLICY` (`policy_id`, `overrides`) VALUES (1, JSON_OBJECT());
 
+CREATE TABLE `REVOKED_SESSIONS` (
+  jti CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  expires_at DATETIME NOT NULL, INDEX idx_session_expiry (expires_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE `USERS` (
+  session_version INT NOT NULL DEFAULT 1,
   `user_id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `email` VARCHAR(255) NOT NULL UNIQUE,
   `password_hash` VARCHAR(255) NOT NULL,
@@ -120,8 +127,7 @@ CREATE TABLE `USER_ROLES` (
 
 -- 3a. ADMIN_PERMISSIONS (admin-archetype permission catalog)
 -- Defines the discrete capabilities an ADMIN-role account may hold.
--- `SUPER_ADMIN` is the sentinel: holding it (or holding no rows at all,
--- legacy behaviour) grants unrestricted access.
+-- The explicit SUPER_ADMIN grant authorizes unrestricted administrator access.
 CREATE TABLE `ADMIN_PERMISSIONS` (
   `permission_id` INT AUTO_INCREMENT PRIMARY KEY,
   `code` VARCHAR(60) NOT NULL UNIQUE,
@@ -690,9 +696,7 @@ INSERT INTO `ROLES` (`role_id`, `code`, `name`) VALUES
 (8, 'NON_TEACHING',        'Non-Teaching / Support Staff');
 
 -- ADMIN_PERMISSIONS — admin-archetype permission catalog.
--- SUPER_ADMIN is the "full access" sentinel; an ADMIN user holding it (or
--- holding no grant rows at all, i.e. every pre-existing admin) has
--- unrestricted access. The other codes map 1:1 to Admin Console capabilities.
+-- SUPER_ADMIN is the explicit full-access grant. The other codes map 1:1 to Admin Console capabilities.
 INSERT INTO `ADMIN_PERMISSIONS` (`code`, `name`, `description`, `sort_order`) VALUES
 ('SUPER_ADMIN',       'Super Admin',               'Unrestricted access to every admin console capability', 0),
 ('USERS_MANAGE',      'Manage user accounts',      'Create, edit, reset passwords and assign roles',        10),
@@ -706,6 +710,7 @@ INSERT INTO `ADMIN_PERMISSIONS` (`code`, `name`, `description`, `sort_order`) VA
 ('ANALYTICS_PHARMACY', 'View pharmacy analytics', 'Dispensing, stock priorities and batch expiry.', 53),
 ('ANALYTICS_HEADCOUNT', 'View campus headcount', 'Active account counts by role.', 54),
 ('INCIDENT_RECORDS_VIEW', 'View incident records', 'Open the emergency incident archive and view its report PDFs.', 55),
+('CLINICAL_SYNC', 'Clinical workstation sync', 'Cache the active clinic roster for intake.', 61),
 ('TERMINAL_VIEW', 'Use server Terminal', 'View server events and run built-in diagnostics.', 57),
 ('ANALYTICS_EXPORT', 'Export and print analytics', 'Download or print reports for granted analytics sections.', 56),
 ('DATABASE_MANAGE',   'Database Studio',           'Inspect and maintain raw system records',               60);

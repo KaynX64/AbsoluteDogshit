@@ -10,11 +10,13 @@ function registerOfflineHandlers(ipcMain, openDatabase) {
   let sqliteDb;
   let opening;
   const sessions = new WeakMap();
+  const visible = new WeakMap();
   const owner = event => sessions.get(event.sender);
   const requireDatabase = () => {
     if (!sqliteDb) throw new Error('Encrypted offline storage is unavailable. Offline changes cannot be saved.');
   };
   ipcMain.handle('offline-set-account', (event, userId) => {
+    visible.set(event.sender, { patients: new Set(), encounters: new Set() });
     if (!Number.isSafeInteger(userId) || userId <= 0) {
       sessions.delete(event.sender);
       return;
@@ -22,7 +24,18 @@ function registerOfflineHandlers(ipcMain, openDatabase) {
     sessions.set(event.sender, userId);
     if (sqliteDb) return;
     opening ??= openDatabase().then(db => {
-      sqliteDb = db;
+      // Imported rows are replaceable. A fresh process starts with the authorized
+      // workstation snapshot; queued mutations and locally authored drafts persist.
+      try {
+        db.transaction(() => {
+          db.exec('DELETE FROM CACHED_PATIENTS');
+          db.exec('DELETE FROM CACHED_EMR_RECORDS WHERE is_draft = 0');
+        })();
+        sqliteDb = db;
+      } catch (error) {
+        db.close();
+        throw error;
+      }
     }).catch(error => {
       console.error('[Offline storage] Could not open the encrypted database.', error.code || error.name);
     }).finally(() => {
@@ -108,7 +121,7 @@ function registerOfflineHandlers(ipcMain, openDatabase) {
     return { success: true };
   });
 
-  ipcMain.handle('offline-cache-bootstrap', async (event, { patients, emrRecords }) => {
+  ipcMain.handle('offline-cache-bootstrap', async (event, { patients, emrRecords, resetScope }) => {
     if (!sqliteDb || !owner(event)) return { success: false };
     let transactionOpen = false;
     try {
@@ -152,6 +165,13 @@ function registerOfflineHandlers(ipcMain, openDatabase) {
       }
 
       sqliteDb.exec('COMMIT');
+      const scope = visible.get(event.sender);
+      if (resetScope) {
+        scope.patients.clear();
+        scope.encounters.clear();
+      }
+      for (const patient of patients || []) scope.patients.add(patient.user_id);
+      for (const record of emrRecords || []) scope.encounters.add(record.emr_id);
       return { success: true };
     } catch (err) {
       if (transactionOpen) {
@@ -172,10 +192,10 @@ function registerOfflineHandlers(ipcMain, openDatabase) {
       const stmt = sqliteDb.prepare(`
         SELECT record_uuid, emr_id, patient_user_id, doctor_name, encounter_date, chief_complaint, diagnosis, treatment_plan, notes, vitals_json, is_draft
         FROM CACHED_EMR_RECORDS
-        WHERE patient_user_id = ? AND (is_draft = 0 OR doctor_user_id = ?)
+        WHERE patient_user_id = ? AND doctor_user_id = ? AND (is_draft = 1 OR emr_id IN (SELECT value FROM json_each(?)))
         ORDER BY encounter_date DESC
       `);
-      const rows = stmt.all(Number(patientUserId), owner(event));
+      const rows = stmt.all(Number(patientUserId), owner(event), JSON.stringify([...visible.get(event.sender).encounters]));
       return rows.map((r) => ({
         ...r,
         vitals: r.vitals_json ? JSON.parse(r.vitals_json) : {},
@@ -193,10 +213,10 @@ function registerOfflineHandlers(ipcMain, openDatabase) {
       const stmt = sqliteDb.prepare(`
         SELECT user_id, student_no, first_name, last_name, email, phone, course, blood_type, allergies, chronic_conditions
         FROM CACHED_PATIENTS
-        WHERE student_no LIKE ? OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ?
+        WHERE user_id IN (SELECT value FROM json_each(?)) AND (student_no LIKE ? OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ?)
         LIMIT 25
       `);
-      return stmt.all(q, q, q, q);
+      return stmt.all(JSON.stringify([...visible.get(event.sender).patients]), q, q, q, q);
     } catch (err) {
       return [];
     }

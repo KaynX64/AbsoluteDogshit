@@ -2,14 +2,13 @@
 
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../utils/secrets.js';
-import { redis, isRedisActive } from '../utils/redisClient.js';
-import { isSessionAccountActive, sessionBlocklistKey } from './session.js';
+import { isSessionAccountActive } from './session.js';
 import { sessionAuthenticationAllowed } from './loginPolicy.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // TOKEN MIDDLEWARE
 // ─────────────────────────────────────────────────────────────────────────
-// Verify a bearer session and require a currently active account before protected HTTP handling.
+// Verify a bearer session, its current roles, and durable revocation status before protected HTTP handling.
 export function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   // ── SEC-06 Remediation ──
@@ -32,31 +31,14 @@ export function authenticateToken(req, res, next) {
       return res.status(401).json({ error: 'TOKEN_REVOKED', message: 'Session is no longer valid. Please sign in again.' });
     }
 
-    // Check Redis revocation blocklist
-    if (isRedisActive()) {
-      try {
-        const blacklistKey = sessionBlocklistKey(user, token);
-        const isRevoked = await redis.get(blacklistKey);
-        if (res.destroyed) return;
-        if (isRevoked) {
-          return res.status(401).json({
-            error: 'TOKEN_REVOKED',
-            message: 'Session has been invalidated. Please log in again.',
-          });
-        }
-      } catch (redisErr) {
-        console.error('[Token Revocation Check Warning]:', redisErr.message);
-      }
-    }
-
     if (res.destroyed) return;
     try {
-      const active = await isSessionAccountActive(user.user_id);
+      const active = await isSessionAccountActive(user);
       if (res.destroyed) return;
       if (!active) {
         return res.status(401).json({
-          error: 'ACCOUNT_INACTIVE',
-          message: 'This account is no longer active. Please contact an administrator.',
+          error: 'TOKEN_REVOKED',
+          message: 'Session is no longer valid. Please sign in again.',
         });
       }
     } catch (accountErr) {

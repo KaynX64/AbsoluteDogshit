@@ -1,6 +1,6 @@
 # Versioned migration rollout
 
-`src/db/migrate.js` runs the numbered migrations in `src/db/migrations/`. Run `npm run migrate` from `server/` to apply pending steps before deployment. Startup uses the same runner before loading server policy and opening the listener. The existing DB-free `/api/ping` remains the liveness probe.
+`src/db/migrate.js` runs the numbered migrations in `src/db/migrations/`. Run `npm run migrate` from `server/` to apply pending steps before deployment. Development startup uses the runner. Production and supervised startup verify the complete ledger and audit head with the runtime database identity. The existing DB-free `/api/ping` remains the liveness probe.
 
 ## Fresh and existing databases
 
@@ -55,3 +55,5 @@ The command creates the first account with the Admin role on an empty database. 
 3. During the production rollout, stop traffic and older server instances before running the migration command. If a step fails, inspect the pending ledger row and the schema changes already applied. Rehearse the forward fix or restore on a staging copy before resuming production.
 
 The runner uses a MySQL session lock and commits data backfills together with the ledger update. Schema statements run outside that transaction because MySQL DDL can commit implicitly. [MySQL locking functions](https://dev.mysql.com/doc/refman/8.0/en/locking-functions.html) · [Statements that cause implicit commits](https://dev.mysql.com/doc/refman/8.0/en/implicit-commit.html)
+
+- Migration 022 adds durable session revocation and scoped offline sync. [Production rollout and database provisioning](PRODUCTION-SECURITY.md)

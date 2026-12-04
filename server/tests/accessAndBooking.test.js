@@ -58,9 +58,9 @@ test('mixed-role admins can use their grants and existing Super Admin access', a
   // Replace the test grants with an explicit Super Admin marker.
   grants.mock.mockImplementation(async () => [[{ code: 'SUPER_ADMIN' }]]);
   assert.equal((await authorize(guard, roles)).allowed, true);
-  // Simulate the legacy full-access administrator with no grant rows.
+  // An administrator without grants has no privileged access.
   grants.mock.mockImplementation(async () => [[]]);
-  assert.equal((await authorize(guard, roles)).allowed, true);
+  assert.equal((await authorize(guard, roles)).allowed, false);
 });
 
 // Verify that shared clinical access requires explicit roles and still checks grants for admins.
