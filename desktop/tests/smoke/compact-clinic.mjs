@@ -12,6 +12,7 @@ import { verifyResponderActions } from './responder-actions.mjs';
 import { verifyResponderHistory } from './responder-history.mjs';
 import { verifyAccountLayout } from './account-layout.mjs';
 import { verifyRoundedSelects } from './rounded-selects.mjs';
+import { verifyClinicThemes } from './clinic-themes.mjs';
 
 // Renderer-only layout regressions: hidden Electron window, synthetic data,
 // isolated profile and blocked network. No clinic account or database is used.
@@ -142,7 +143,21 @@ try {
   await wait("document.querySelector('form input')");
   await run('smoke.login()');
   await wait("document.querySelector('#rx-frequency')");
-  if (process.argv.includes('--qualifications-only')) {
+  const checkClinicThemes = async () => {
+    await run(`document.documentElement.dataset.titlebar = 'overlay';
+      const title = document.createElement('header'); title.className = 'app-titlebar';
+      title.textContent = 'Synthetic clinic layout check'; document.querySelector('#root').prepend(title);`);
+    await verifyClinicThemes(run, wait, async (width, height) => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    }, async name => {
+      const capture = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(screenshots, name + '.png'), Buffer.from(capture.data, 'base64'));
+    }, process.argv.includes('--dark') ? 'dark' : 'light');
+  };
+  if (process.argv.includes('--clinic-themes-only')) {
+    await checkClinicThemes();
+    console.log('Clinic theme checks passed. Screenshots: ' + screenshots);
+  } else if (process.argv.includes('--qualifications-only')) {
     await verifyResponderQualifications(run,wait,async(width,height)=>{
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     },async name=>{
@@ -161,9 +176,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   });
   assert.equal(await run("document.querySelector('.doctor-queue-ticket')?.textContent"), 'Q-01', 'active consultations retain their queue ticket');
-  await run(`document.documentElement.dataset.titlebar = 'overlay';
-    const title = document.createElement('header'); title.className = 'app-titlebar';
-    title.textContent = 'Synthetic clinic layout check'; document.querySelector('#root').prepend(title);`);
+  await checkClinicThemes();
   const sizeFilter = process.argv.find(value => value.startsWith('--size='))?.slice(7);
   for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 720]]
     .filter(([width, height]) => !sizeFilter || sizeFilter === `${width}x${height}`)) {
@@ -191,8 +204,10 @@ try {
       const measurement = await run(`(() => {
         const workspace = document.querySelector('#desktop-workspace');
         const section = document.querySelector('${panel === 'encounter' ? '#doctor-encounter-panel' : '#doctor-document-' + (['rx', 'stocked', 'outside', 'prn', 'custom', 'multi'].includes(panel) ? 'rx' : 'clearance')}');
+        const editor = section.querySelector('.rx-v2-content');
         const controls = [...section.querySelectorAll('input:not([hidden]), select, textarea, button')]
-          .filter(element => element.getClientRects().length && !element.closest('.rx-v2-item-strip'));
+          .filter(element => element.getClientRects().length && !element.closest('.rx-v2-item-strip')
+            && !(editor?.scrollHeight > editor?.clientHeight + 1 && editor.contains(element)));
         return {
           pageFits: document.documentElement.scrollHeight <= innerHeight + 1,
           workspaceFits: workspace.scrollHeight <= workspace.clientHeight + 1,
@@ -427,7 +442,9 @@ try {
   await wait("[...document.querySelectorAll('.sb-item')].some(item => item.textContent.includes('Server Policy'))");
   await run("smoke.click('Server Policy', '.sb-item')");
   const emailForm = 'form[aria-labelledby="appointment-email-test-heading"]';
-  await wait(`document.querySelector(${JSON.stringify(`${emailForm} input[type=checkbox]`)}) && document.getElementById('appointment-reminder-0')`);
+  await wait(`document.querySelector(${JSON.stringify(`${emailForm} input[type=email]`)}) && document.getElementById('appointment-reminder-0')`);
+  assert.equal(await run(`document.querySelector(${JSON.stringify(emailForm)}).textContent.includes('saved@example.invalid') ||
+    !!document.querySelector(${JSON.stringify(`${emailForm} input[type=checkbox]`)})`), false, 'saved recipients are hidden');
   await run("smoke.click('Add reminder')");
   await wait("document.getElementById('appointment-reminder-1')");
   await run("smoke.fill(document.getElementById('appointment-reminder-1'), '120'); smoke.click('Preview changes')");
@@ -437,17 +454,22 @@ try {
   await run(`(() => {
     const form = document.querySelector(${JSON.stringify(emailForm)});
     smoke.fill(form.querySelector('select'), 'reminder');
-    form.querySelector('input[type=checkbox]').click();
-    smoke.fill(form.querySelector('input[type=email]'), 'manual@example.invalid');
+    smoke.fill(form.querySelector('input[type=email]'), 'Manual@example.invalid');
   })()`);
   await run(`smoke.click('Send test email', ${JSON.stringify(`${emailForm} button`)})`);
   await wait('smoke.state.finishEmailTest');
   assert.equal(await run(`document.querySelector(${JSON.stringify(`${emailForm} button`)}).disabled`), true);
   assert.deepEqual(await run(`JSON.parse(smoke.calls.findLast(([path, method]) => path.endsWith('/email-test') && method === 'POST')[2])`),
-    { template: 'reminder', recipients: ['saved@example.invalid', 'manual@example.invalid'] });
+    { template: 'reminder', recipients: ['manual@example.invalid'] });
+  await run('smoke.state.finishEmailTest(); smoke.state.finishEmailTest = null');
+  await wait("document.querySelector('[aria-label=\"Test email results\"]')?.textContent.includes('Accepted by SMTP')");
+  assert.match(await run("document.querySelector('[aria-label=\"Test email results\"]').textContent"), /Accepted by SMTP.*manual@example\.invalid/);
+  await run(`smoke.fill(document.querySelector(${JSON.stringify(`${emailForm} input[type=email]`)}), 'failure@example.invalid');
+    smoke.click('Send test email', ${JSON.stringify(`${emailForm} button`)});`);
+  await wait('smoke.state.finishEmailTest');
   await run('smoke.state.finishEmailTest()');
   await wait("document.querySelector('[aria-label=\"Test email results\"]')?.textContent.includes('Send failed')");
-  assert.match(await run("document.querySelector('[aria-label=\"Test email results\"]').textContent"), /Accepted by SMTP.*saved@example\.invalid.*Send failed.*manual@example\.invalid/);
+  assert.match(await run("document.querySelector('[aria-label=\"Test email results\"]').textContent"), /Send failed.*failure@example\.invalid/);
   const checkAdminScroll = async (region, controls) => {
     const scrollRegion = `[aria-label="${region}"]`;
     await wait(`document.querySelector('${scrollRegion}')?.scrollHeight > document.querySelector('${scrollRegion}')?.clientHeight &&

@@ -1,6 +1,8 @@
 # Compact Doctor/Dentist workspace
 
-Doctor/Dentist consultation sections use a compact layout at desktop widths of at least 1024 px and heights of at least 700 px. Prescription, external pharmacy, clearance and encounter fields and their actions fit in the available window. Long text scrolls inside its field; patient context, patient lists and dental content have their own scrolling. Narrow or zoomed windows retain a flowing fallback so controls stay reachable. Exceptionally long alerts can scroll inside the document component, with the prescription action kept visible.
+Doctor/Dentist consultation sections use a compact layout at desktop widths of at least 1024 px and heights of at least 700 px. Prescription, clearance and encounter actions stay in the available workspace. On short desktop windows, the medicine editor can scroll beneath its item strip while the Review action stays visible. Long text scrolls inside its field. Patient context, patient lists and dental content have their own scrolling. Narrow or zoomed windows retain a flowing fallback so controls stay reachable.
+
+The patient card and documentation pane grow modestly on larger displays. As space narrows, the workspace stacks, prescription fields reflow according to the width of their pane, and the vital signs use two columns in narrow patient cards. Encounter and clearance fields use the active theme for their fill, border and text.
 
 `npm run test:layout` opens a hidden Electron window with synthetic data and an isolated profile. It checks 1920×1080, 1366×768, 1280×720 and 1024×720 layouts, long text, independent patient-list scrolling, Dentist chart containment and the narrow-window fallback. It also checks Health analytics and confirms that Database Studio, Accounts, Privacy & audit, and Incident Records keep their controls visible while their record lists scroll. Reference screenshots are written to the ignored `dist/compact-clinic-checks/` directory. Fixtures supply the records and account responses.
 
@@ -18,6 +20,8 @@ npm run test:layout
 The check uses the local Electron dependency in a hidden window. It does not exercise installed-app packaging or the live API. The packaged workflow suite remains `npm run test:smoke` after building an unpacked release.
 
 Use `npm run test:layout -- --admin-only` for focused Admin checks, or add `--dark` for dark mode. Account checks cover both lists at 1917×1020, 1366×768 and 1024×700; they verify table height, horizontal scrolling, all role options, status/responder filters, sorting, search, expandable permissions help and the small-window fallback. Screenshots use the `accounts-` prefix.
+
+The consultation theme check switches appearance through Settings and covers LeoVital, Blossom, and Sunrise in light and dark modes for both Doctor and Dentist. It verifies Prescription, Clearance, Encounter and the patient card at 1920×1080, 1024×700 and 340×650. Run it on its own with `npm run test:layout -- --clinic-themes-only`. Screenshots use the `clinic-` prefix.
 
 The same checks open native dropdown menus to verify shared rounded picker/option styling, keyboard selection, Escape/focus behavior, the top-bar role menu and layering inside dialogs. Open-menu screenshots use the `rounded-` prefix.
 

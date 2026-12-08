@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { API_BASE_URL } from '../../config/api';
 import { T, btnPrimary, calloutDanger, inputStyle } from '../../theme';
 
-type Configuration = { smtpConfigured: boolean; recipients: string[] };
+type Configuration = { smtpConfigured: boolean };
 type TestResult = { address: string; accepted: boolean };
 type Template = 'confirmation' | 'reminder' | 'cancellation';
 
@@ -20,13 +20,12 @@ async function requestEmailTest<T>(signal: AbortSignal, body?: { template: Templ
 export default function AppointmentEmailTestPanel() {
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [template, setTemplate] = useState<Template>('confirmation');
-  const [saved, setSaved] = useState<string[]>([]);
-  const [manual, setManual] = useState('');
+  const [email, setEmail] = useState('');
   const [results, setResults] = useState<TestResult[]>([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const sendRequest = useRef<AbortController | null>(null);
-  const recipients = [...new Set([...saved, manual.trim().toLowerCase()].filter(Boolean))];
+  const recipient = email.trim().toLowerCase();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,14 +41,14 @@ export default function AppointmentEmailTestPanel() {
   }, []);
 
   async function send() {
-    if (sendRequest.current || !configuration?.smtpConfigured || !recipients.length || recipients.length > 5) return;
+    if (sendRequest.current || !configuration?.smtpConfigured || !recipient) return;
     const controller = new AbortController();
     sendRequest.current = controller;
     setSending(true);
     setError('');
     setResults([]);
     try {
-      const data = await requestEmailTest<{ results: TestResult[] }>(controller.signal, { template, recipients });
+      const data = await requestEmailTest<{ results: TestResult[] }>(controller.signal, { template, recipients: [recipient] });
       if (!controller.signal.aborted) setResults(data.results);
     } catch (failure) {
       if (!controller.signal.aborted) setError((failure as Error).message);
@@ -76,26 +75,12 @@ export default function AppointmentEmailTestPanel() {
                 <option value="cancellation">Cancellation</option>
               </select>
             </label>
-            <label style={{ flex: '1 1 220px' }}>Manual email address
-              <input type="email" maxLength={254} value={manual} style={inputStyle} onChange={event => setManual(event.target.value)} />
+            <label style={{ flex: '1 1 220px' }}>Recipient email address
+              <input type="email" required maxLength={254} value={email} style={inputStyle} onChange={event => setEmail(event.target.value)} />
             </label>
           </div>
-          {configuration.recipients.length > 0 && (
-            <fieldset style={{ border: 0, padding: 0, margin: '12px 0' }}>
-              <legend style={{ fontWeight: 600 }}>Saved recipients</legend>
-              {configuration.recipients.map(address => (
-                <label key={address} style={{ display: 'flex', alignItems: 'center', gap: 8, overflowWrap: 'anywhere' }}>
-                  <input type="checkbox" checked={saved.includes(address)} onChange={event => {
-                    const checked = event.target.checked;
-                    setSaved(current => checked ? [...current, address] : current.filter(recipient => recipient !== address));
-                  }} />
-                  <span>{address}</span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <p style={{ color: T.textSub }}>Each recipient gets a separate email with sample appointment details. Select up to five.</p>
-          <button type="submit" disabled={sending || !recipients.length || recipients.length > 5} style={btnPrimary}>
+          <p style={{ color: T.textSub }}>The email contains sample appointment details.</p>
+          <button type="submit" disabled={sending || !recipient} style={btnPrimary}>
             {sending ? 'Sending…' : 'Send test email'}
           </button>
         </fieldset>

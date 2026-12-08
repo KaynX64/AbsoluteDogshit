@@ -87,7 +87,7 @@ export function installFixtures({ themeMode = 'dark' } = {}) {
       if (method === 'GET') return Response.json({ smtpConfigured: true, recipients: ['saved@example.invalid'] });
       return new Promise(resolve => {
         state.finishEmailTest = () => resolve(Response.json({ results: JSON.parse(options.body).recipients
-          .map(address => ({ address, accepted: address === 'saved@example.invalid' })) }));
+          .map(address => ({ address, accepted: address === 'manual@example.invalid' })) }));
       });
     }
     if (path.endsWith('/admin/operations')) return Response.json({

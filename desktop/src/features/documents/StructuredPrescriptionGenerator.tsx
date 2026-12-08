@@ -150,9 +150,9 @@ export default function StructuredPrescriptionGenerator({ patientUserId, appoint
     <footer className="rx-v2-footer">
       <label htmlFor="rx-validity">Prescription valid until<input id="rx-validity" type="date" value={expires} disabled={busy || !!issued}
         onChange={event => { invalidate(); setExpires(event.target.value); }} /></label>
-      {issued ? <button type="button" style={btnGhost} onClick={() => {
+      {issued ? <button type="button" style={{ ...btnGhost }} onClick={() => {
         invalidate(); setItems([newMedication()]); setSelected(0); setNotes(''); setIssued(null); setExpires('');
-      }}>New prescription</button> : <button type="button" style={btnPrimary} disabled={busy || loading || !capable} onClick={() => void reviewDraft()}>
+      }}>New prescription</button> : <button type="button" style={{ ...btnPrimary }} disabled={busy || loading || !capable} onClick={() => void reviewDraft()}>
         {busy ? 'Checking…' : 'Review prescription'}</button>}
       <span className="rx-v2-feedback" role={error ? 'alert' : 'status'}>{error || (issued ? `Prescription #${issued} recorded.` : loading ? 'Loading prescribing support…' : `${items.length}/20 medicines. No automatic dose or quantity calculation.`)}</span>
     </footer>

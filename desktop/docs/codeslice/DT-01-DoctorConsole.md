@@ -47,4 +47,4 @@
 | # | Lines | Anchor | Contents |
 |---|---|---|---|
 | 1 | 1-34 | interface Props | Inputs |
-| 2 | 35-362 | export default function | ConsultationDocumentPanel |
+| 2 | 35-281 | export default function | ConsultationDocumentPanel and responsive clearance form |

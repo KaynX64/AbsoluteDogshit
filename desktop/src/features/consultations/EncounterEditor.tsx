@@ -1,5 +1,5 @@
 import type { FormEventHandler, RefObject } from 'react';
-import { T, btnPrimary, inputStyle } from '../../theme';
+import { btnPrimary } from '../../theme';
 import Icon from '../../shared/ui/Icon';
 
 interface EncounterEditorProps {
@@ -41,87 +41,44 @@ export default function EncounterEditor({
     <form className="doctor-encounter-form" onSubmit={onSubmit}>
       <div className="doctor-writing-grid" data-workspace-view>
         <div className="doctor-writing-field">
-          <label htmlFor="encounter-complaint"
-            style={{
-              display: 'block',
-              fontSize: 12,
-              fontWeight: 700,
-              color: T.textSub,
-              marginBottom: 6,
-            }}
-          >
-            Chief complaint
-          </label>
+          <label htmlFor="encounter-complaint">Chief complaint</label>
           <textarea
+            className="field-input"
             rows={2}
             disabled={isArchivedMode}
             readOnly={isArchivedMode}
-            style={{
-              ...inputStyle,
-              resize: 'vertical',
-              fontFamily: T.font,
-            }}
             id="encounter-complaint" value={chiefComplaint}
             onChange={(e) => setChiefComplaint(e.target.value)}
-
           />
         </div>
 
         <div className="doctor-writing-field">
-          <label htmlFor="encounter-diagnosis"
-            style={{
-              display: 'block',
-              fontSize: 12,
-              fontWeight: 700,
-              color: T.textSub,
-              marginBottom: 6,
-            }}
-          >
-            Clinical diagnosis
-          </label>
+          <label htmlFor="encounter-diagnosis">Clinical diagnosis</label>
           <input
-            style={inputStyle}
+            className="field-input"
             disabled={isArchivedMode}
             readOnly={isArchivedMode}
             id="encounter-diagnosis" value={diagnosis}
-
             onChange={(e) => setDiagnosis(e.target.value)}
           />
         </div>
 
         <div className="doctor-writing-field">
-          <label htmlFor="encounter-plan"
-            style={{
-              display: 'block',
-              fontSize: 12,
-              fontWeight: 700,
-              color: T.textSub,
-              marginBottom: 6,
-            }}
-          >
-            Treatment plan
-          </label>
+          <label htmlFor="encounter-plan">Treatment plan</label>
           <textarea
+            className="field-input"
             rows={3}
             disabled={isArchivedMode}
             readOnly={isArchivedMode}
-            style={{
-              ...inputStyle,
-              resize: 'vertical',
-              fontFamily: T.font,
-            }}
             id="encounter-plan" value={treatmentPlan}
-
             onChange={(e) => setTreatmentPlan(e.target.value)}
           />
         </div>
 
         <div className="doctor-writing-field">
-          <label htmlFor="encounter-notes" className="doctor-notes-label">
-            Clinical notes
-          </label>
-          <textarea id="encounter-notes" value={clinicalNotes} rows={3} readOnly={isArchivedMode}
-            style={inputStyle} onChange={(event) => setClinicalNotes(event.target.value)} />
+          <label htmlFor="encounter-notes">Clinical notes</label>
+          <textarea className="field-input" id="encounter-notes" value={clinicalNotes} rows={3} readOnly={isArchivedMode}
+            onChange={(event) => setClinicalNotes(event.target.value)} />
         </div>
       </div>
 
@@ -152,7 +109,7 @@ export default function EncounterEditor({
               </div>
             )}
           </div>
-          <button type="submit" disabled={isSubmittingEMR} style={btnPrimary}>
+          <button type="submit" disabled={isSubmittingEMR} style={{ ...btnPrimary }}>
             {isSubmittingEMR ? 'Finalizing encounter…' : 'Finish consultation & discharge'}
           </button>
         </div>

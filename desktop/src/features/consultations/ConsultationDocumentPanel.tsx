@@ -2,7 +2,7 @@ import { navigateTabs } from '../../shared/ui/tabKeyboard';
 import ConsultationDocuments from './ConsultationDocuments';
 import React from 'react';
 import PrescriptionGenerator from '../documents/PrescriptionGenerator';
-import { T, btnPrimary, inputStyle } from '../../theme';
+import { btnPrimary } from '../../theme';
 import type { AppointmentItem } from './DoctorConsole';
 
 interface Props {
@@ -65,14 +65,8 @@ export default function ConsultationDocumentPanel({
         <h3 id="doctor-document-title" className="doctor-panel-title">
           {isArchivedMode ? 'Issued documents' : 'Document issuance'}
         </h3>
-        <div role="tablist" aria-label="Document type" onKeyDown={event => navigateTabs(event, false)}
-          style={{
-            display: 'flex',
-            gap: 4,
-            padding: 3,
-            background: T.sage100,
-            borderRadius: T.radius.pill,
-          }}
+        <div className="doctor-document-types" role="tablist" aria-label="Document type"
+          onKeyDown={event => navigateTabs(event, false)}
         >
           {[
             { id: 'rx' as const, label: 'Prescription' },
@@ -89,18 +83,6 @@ export default function ConsultationDocumentPanel({
                 aria-selected={isActive}
                 tabIndex={isActive ? 0 : -1}
                 onClick={() => setDocType(tab.id)}
-                style={{
-                  padding: '6px 14px',
-                  borderRadius: T.radius.pill,
-                  border: 'none',
-                  background: isActive ? T.surface : 'transparent',
-                  color: isActive ? T.primary : T.textSub,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  fontFamily: T.font,
-                  boxShadow: isActive ? T.shadow.xs : 'none',
-                }}
               >
                 {tab.label}
               </button>
@@ -154,8 +136,8 @@ export default function ConsultationDocumentPanel({
           }}
         />}
       </div>
-      <div id="doctor-document-clearance" role="tabpanel" aria-labelledby="doctor-document-tab-clearance"
-        tabIndex={0} hidden={docType !== 'clearance'} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div id="doctor-document-clearance" className="doctor-clearance-fields" role="tabpanel"
+        aria-labelledby="doctor-document-tab-clearance" tabIndex={0} hidden={docType !== 'clearance'}>
         {isArchivedMode ? <ConsultationDocuments
           key={`clearance-${selectedApp.appointment_id}`}
           patientId={selectedApp.patient_id} appointmentId={selectedApp.appointment_id}
@@ -163,26 +145,15 @@ export default function ConsultationDocumentPanel({
           onViewPdf={openIssuedPdf} onDownloadPdf={handleDownloadPdf}
         /> : <>
           <div>
-            <label
-              htmlFor="clearance-purpose"
-              style={{
-                display: 'block',
-                fontSize: 12,
-                fontWeight: 700,
-                color: T.textSub,
-                marginBottom: 6,
-              }}
-            >
-              Clearance purpose
-            </label>
+            <label htmlFor="clearance-purpose">Clearance purpose</label>
             <select
+              className="field-input"
               id="clearance-purpose" value={clearancePurpose}
               disabled={isArchivedMode}
               onChange={(e) => {
                 setClearancePurpose(e.target.value);
                 if (e.target.value !== 'Other') setClearancePurposeOther('');
               }}
-              style={inputStyle}
             >
               <option value="">Select a purpose</option>
               <option value="On-the-Job Training (OJT) Medical Clearance">
@@ -202,19 +173,9 @@ export default function ConsultationDocumentPanel({
           </div>
           {clearancePurpose === 'Other' && (
             <div>
-              <label
-                htmlFor="clearance-purpose-other"
-                style={{
-                  display: 'block',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: T.textSub,
-                  marginBottom: 6,
-                }}
-              >
-                Specify purpose
-              </label>
+              <label htmlFor="clearance-purpose-other">Specify purpose</label>
               <input
+                className="field-input"
                 id="clearance-purpose-other"
                 type="text"
                 value={clearancePurposeOther}
@@ -222,31 +183,15 @@ export default function ConsultationDocumentPanel({
                 maxLength={100}
                 placeholder="Enter clearance purpose"
                 disabled={isArchivedMode}
-                style={inputStyle}
               />
             </div>
           )}
 
           <div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 6,
-              }}
-            >
-              <label
-                style={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: T.textSub,
-                }}
-              >
-                Validity / expiration date
-              </label>
+            <div className="doctor-clearance-validity">
+              <label htmlFor="clearance-expiry">Validity / expiration date</label>
               {!isArchivedMode && (
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div className="doctor-clearance-shortcuts">
                   {[
                     { label: '+30d', days: 30 },
                     { label: '+6mo', months: 6 },
@@ -265,17 +210,6 @@ export default function ConsultationDocumentPanel({
                           d.toISOString().split('T')[0]
                         );
                       }}
-                      style={{
-                        fontSize: 10.5,
-                        padding: '3px 8px',
-                        borderRadius: T.radius.xs,
-                        border: `1px solid ${T.border}`,
-                        background: T.sage50,
-                        color: T.primary,
-                        cursor: 'pointer',
-                        fontWeight: 700,
-                        fontFamily: T.font,
-                      }}
                     >
                       {opt.label}
                     </button>
@@ -284,44 +218,31 @@ export default function ConsultationDocumentPanel({
               )}
             </div>
             <input
+              className="field-input"
               type="date"
               id="clearance-expiry" value={clearanceExpiryDate}
               disabled={isArchivedMode}
               readOnly={isArchivedMode}
               onChange={(e) => setClearanceExpiryDate(e.target.value)}
-              style={inputStyle}
               required
             />
           </div>
 
-          <div>
-            <label htmlFor="clearance-remarks"
-              style={{
-                display: 'block',
-                fontSize: 12,
-                fontWeight: 700,
-                color: T.textSub,
-                marginBottom: 6,
-              }}
-            >
-              Clinical fitness statement
-            </label>
+          <div className="doctor-clearance-remarks">
+            <label htmlFor="clearance-remarks">Clinical fitness statement</label>
             <textarea
+              className="field-input"
               rows={5}
               id="clearance-remarks" value={clearanceRemarks}
               disabled={isArchivedMode}
               readOnly={isArchivedMode}
               onChange={(e) => setClearanceRemarks(e.target.value)}
-              style={{
-                ...inputStyle,
-                resize: 'vertical',
-                fontFamily: T.font,
-              }}
             />
           </div>
 
           <button
             type="button"
+            className="doctor-clearance-submit"
             onClick={() => { setClearanceError(''); setClearanceConfirmation(true); }}
             disabled={
               !selectedApp ||
@@ -331,8 +252,6 @@ export default function ConsultationDocumentPanel({
             }
             style={{
               ...btnPrimary,
-              width: '100%',
-              padding: 12,
               opacity:
                 !selectedApp ||
                 isIssuingClearance ||
