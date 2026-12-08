@@ -118,6 +118,10 @@
   gap: var(--sp-1);
 }
 
+.inventory-formulary-view .inventory-form-stack > button[type='submit'] {
+  margin-block-start: var(--sp-2);
+}
+
 .inventory-formulary-view .inventory-field-grid {
   column-gap: var(--sp-3);
   row-gap: var(--sp-2);

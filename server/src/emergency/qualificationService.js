@@ -187,7 +187,7 @@ export async function changeApplication(actorId, id, body) {
                         throw fail('Applicant account is not active.');
                     const validated = validateAssessment(body.assessment || assessment, { level, roles: roles.map(r => r.code) });
                     assessment = validated.assessment;
-                    reason = textField(body.reason, 'Approval rationale', 4000, true);
+                    reason = textField(body.reason, 'Approval rationale') || null;
                     await db.query(`UPDATE RESPONDER_APPOINTMENTS SET status='expired',ended_at=UTC_TIMESTAMP(3),end_reason='Replaced by a renewed clinic appointment' WHERE user_id=? AND status='active'`, [row.user_id]);
                     await db.query(`INSERT INTO RESPONDER_APPOINTMENTS (user_id,application_id,level,approved_by,starts_at,expires_at) VALUES (?,?,?,?,UTC_TIMESTAMP(3),?)`, [row.user_id, id, level, actor.userId, utcSqlDate(validated.expires)]);
                     await db.query('UPDATE USERS SET is_qualified_responder=1,qualified_responder_since=UTC_TIMESTAMP(3),qualified_responder_note=? WHERE user_id=?', ['Clinic-approved campus responder', row.user_id]);

@@ -74,6 +74,12 @@ export async function verifyResponderQualifications(run,wait,resize,screenshot,s
  assert.equal(await run("smoke.qualification.rows[0].assessment"),null,'Starting review does not save assessment fields');
  assert.equal(await run("Array.from(document.querySelectorAll('.qualification-detail input[type=checkbox]')).every(field=>!field.disabled)"),true,'Assessment editing unlocks after Start review');
  assert.equal(await run("Array.from(document.querySelectorAll('.qualification-detail button')).some(button=>button.textContent==='Start review')"),false,'An active review cannot be started again');
+ const decisionOptions=await run(`(() => {
+  const select = document.querySelector('[aria-label="Review decision"]');
+  return { value: select.value, placeholder: select.selectedOptions[0].textContent, placeholderDisabled: select.selectedOptions[0].disabled,
+   choices: [...select.options].filter(option => getComputedStyle(option).display !== 'none').map(option => option.textContent) };
+ })()`);
+ assert.deepEqual(decisionOptions,{value:'',placeholder:'Select a decision…',placeholderDisabled:true,choices:['Request information','Require training','Reject']});
  for(let index=0;index<10;index++)await run(`document.querySelectorAll('.qualification-detail input[type=checkbox]')[${index}].click()`);
  for(const [title,value] of [['Assessor','Synthetic Clinic Assessor'],['Assessment date','2026-11-24'],['Training or assessment method','Campus practical assessment'],['Assessment notes','Synthetic demo data: observed return demonstration.'],['Decision rationale','Synthetic demo data: all campus competencies passed.']]){
   await run(`smoke.fill([...document.querySelectorAll('.qualification-detail label')].find(l=>l.textContent.startsWith(${JSON.stringify(title)})).querySelector('input,textarea'),${JSON.stringify(value)})`);
@@ -82,10 +88,15 @@ export async function verifyResponderQualifications(run,wait,resize,screenshot,s
  await run("smoke.click('Save assessment','.qualification-detail button')");
  await wait("document.querySelector('.qualification-feedback').textContent.includes('Assessment saved')");
  assert.equal(await run("[...document.querySelectorAll('.qualification-detail label')].find(l=>l.textContent.startsWith('Decision rationale')).querySelector('textarea').value"),'Synthetic demo data: all campus competencies passed.','Saving assessment retains the pending decision rationale');
+ await run("smoke.fill(document.querySelector('[aria-label=\"Review decision\"]'),'training_required')");
+ assert.equal(await run("[...document.querySelectorAll('.qualification-detail button')].find(button=>button.textContent==='Apply decision').disabled"),false,'A selected decision with a reason can be applied');
+ await run("smoke.fill([...document.querySelectorAll('.qualification-detail label')].find(l=>l.textContent.startsWith('Decision rationale')).querySelector('textarea'),'')");
+ assert.equal(await run("[...document.querySelectorAll('.qualification-detail button')].find(button=>button.textContent==='Apply decision').disabled"),true,'The selected decision still requires a reason');
  await run("smoke.click('Approve appointment','.qualification-detail button')");await wait("document.querySelector('dialog[open]')");
  await run("smoke.click('Approve responder appointment','.dialog-footer button')");
  await wait("smoke.qualification.rows[0].status==='approved' && document.querySelector('.qualification-detail')?.textContent.includes('Appointment: active')");
  const approve=await run("smoke.qualification.calls.filter(c=>c.method==='PATCH').map(c=>JSON.parse(c.body)).find(c=>c.action==='approve')");
+ assert.equal(approve.reason,'','Approval can be confirmed without a separate rationale');
  assert.equal(approve.assessment.result,'passed');assert.equal(Object.values(approve.assessment.competencies).every(Boolean),true);assert.equal(approve.revision,3);
  assert.deepEqual(await run("smoke.qualification.calls.filter(call=>call.method==='PATCH'&&call.path.endsWith('/applications/102')).map(call=>JSON.parse(call.body).action)"),['start_review','save_assessment','approve'],'Clinic actions follow the required review sequence');
  for(const [width,height] of [[1366,768],[1024,720],[620,900]]) {
