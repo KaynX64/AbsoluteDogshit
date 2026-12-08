@@ -5,7 +5,7 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
   await wait("document.querySelector('[aria-label=\"Active account records\"] tbody tr')");
   for (const [view, region, controls] of [
     ['Active accounts', 'Active account records', '.admin-account-toolbar, .admin-user-filterbar, .admin-account-help summary'],
-    ['Archived accounts', 'Archived account records', '[aria-label="Search archived accounts"]'],
+    ['Archived accounts', 'Archived account records', '.admin-archived-toolbar, .admin-archived-filterbar'],
   ]) {
     await run(`smoke.click('${view}', '[role=tab]')`);
     await wait(`document.querySelector('[aria-label="${region}"] tbody tr')`);
@@ -31,12 +31,36 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
       await screenshot('accounts-' + (view === 'Active accounts' ? 'active-' : 'archived-') + width + '-' + height);
     }
   }
+  const archivedCount = "document.querySelector('.admin-archived-toolbar [role=status]').textContent.trim()";
+  const firstArchivedId = "document.querySelector('[aria-label=\"Archived account records\"] tbody td')?.textContent.trim()";
+  assert.equal(await run(archivedCount), '30 of 30 accounts');
+  await run("smoke.fill(document.querySelector('[aria-label=\"Filter archived accounts by role\"]'), 'DOCTOR')");
+  await wait(`${archivedCount} === '4 of 30 accounts'`);
+  await run("smoke.fill(document.querySelector('[aria-label=\"Sort archived accounts\"]'), 'archived_asc')");
+  await wait(`${firstArchivedId} === '25'`);
+  await run("smoke.fill(document.querySelector('[aria-label=\"Filter archived accounts by date\"]'), '7')");
+  await wait(`${archivedCount} === '1 of 30 accounts' && ${firstArchivedId} === '1'`);
+  await run("smoke.fill(document.querySelector('[aria-label=\"Search archived accounts\"]'), 'Fixture user 17')");
+  await wait(`${archivedCount} === '0 of 30 accounts'`);
+  await run("smoke.fill(document.querySelector('[aria-label=\"Search archived accounts\"]'), ''); smoke.fill(document.querySelector('[aria-label=\"Filter archived accounts by date\"]'), 'custom')");
+  const archivedDay = await run("new Date(Date.now() - 9.5 * 86400000).toLocaleDateString('sv-SE')");
+  await run(`smoke.fill(document.querySelector('[aria-label="Archived from"]'), '${archivedDay}')`);
+  await wait(`${archivedCount} === '2 of 30 accounts'`);
+  await run(`smoke.fill(document.querySelector('[aria-label="Archived to"]'), '${archivedDay}')`);
+  await wait(`${archivedCount} === '1 of 30 accounts' && ${firstArchivedId} === '9'`);
   await run("smoke.click('Active accounts', '[role=tab]')");
   await wait("document.querySelector('[aria-label=\"Filter accounts by role\"]')");
+  const accountBadge = "document.querySelector('.admin-account-counts [role=status]')";
+  assert.equal(await run(`${accountBadge}.textContent.trim()`), '30 accounts');
   for (const role of ['DOCTOR', 'DENTIST', 'NURSE', 'STUDENT', 'FACULTY', 'NON_TEACHING', 'EMERGENCY_RESPONDER', 'ADMIN']) {
     await run(`smoke.fill(document.querySelector('[aria-label="Filter accounts by role"]'), '${role}')`);
     await wait(`document.querySelector('.admin-accounts-table tbody tr') && Array.from(document.querySelectorAll('.admin-account-roles > span:first-child')).every(element => element.textContent === '${role}')`);
+    const rowCount = await run("document.querySelectorAll('.admin-accounts-table tbody tr').length");
+    assert.equal(await run(`${accountBadge}.textContent.trim()`), `${rowCount} accounts`, `${role} badge matches the visible rows`);
   }
+  await run("smoke.fill(document.querySelector('[aria-label=\"Filter accounts by role\"]'), 'DOCTOR'); smoke.fill(document.querySelector('[aria-label=\"Filter accounts by status\"]'), 'Suspended')");
+  await wait(`${accountBadge}.textContent.trim() === '1 account'`);
+  assert.equal(await run(`${accountBadge}.nextElementSibling.textContent.trim()`), '0 active · 1 suspended');
   await run("smoke.fill(document.querySelector('[aria-label=\"Filter accounts by role\"]'), 'ALL'); smoke.fill(document.querySelector('[aria-label=\"Filter accounts by status\"]'), 'Suspended')");
   await wait("document.querySelector('.admin-accounts-table tbody tr') && Array.from(document.querySelectorAll('.admin-accounts-table tbody td:nth-child(5)')).every(element => element.textContent.includes('Suspended'))");
   await run("smoke.fill(document.querySelector('[aria-label=\"Filter accounts by status\"]'), 'ALL'); document.querySelector('.admin-qualified-filter').click()");
@@ -45,6 +69,8 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
   await wait("document.querySelector('.admin-accounts-table tbody tr td').textContent.trim() === '30'");
   await run("smoke.fill(document.querySelector('[aria-label=\"Search active accounts\"]'), 'Fixture user 21')");
   await wait("document.querySelectorAll('.admin-accounts-table tbody tr').length === 1 && document.querySelector('.admin-accounts-table tbody tr td').textContent.trim() === '21'");
+  await run("smoke.fill(document.querySelector('[aria-label=\"Search active accounts\"]'), 'No fixture match')");
+  await wait(`${accountBadge}.textContent.trim() === '0 accounts'`);
   await run("smoke.fill(document.querySelector('[aria-label=\"Search active accounts\"]'), ''); smoke.fill(document.querySelector('[aria-label=\"Sort accounts\"]'), 'id_asc'); document.querySelector('.admin-account-help summary').click()");
   await wait("document.querySelector('.admin-account-help[open]')");
   await checkScroll('Active account records', '.admin-account-help');

@@ -103,7 +103,8 @@ try {
       if (path.endsWith('/admin/users')) return Response.json(many(id => ({
         id, name: 'Fixture user ' + id, email: 'user' + id + '@example.invalid',
         role: ['STUDENT', 'DOCTOR', 'DENTIST', 'NURSE', 'FACULTY', 'NON_TEACHING', 'EMERGENCY_RESPONDER', 'ADMIN'][id % 8],
-        status: id % 3 ? 'Active' : 'Suspended', archived_at: date,
+        status: id % 3 ? 'Active' : 'Suspended',
+        archived_at: searchParams.get('archived') === 'true' ? new Date(Date.now() - (id + 0.5) * 86_400_000).toISOString() : null,
         is_qualified_responder: id % 2 === 0, admin_archetype: id % 8 === 7 ? 'super' : null,
       })));
       if (path.endsWith('/admin/permissions')) return Response.json({ caller: { is_super: true, codes: [] }, permissions: [

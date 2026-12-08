@@ -6,8 +6,9 @@ This fixture is for an isolated local development installation. It adds **503 sy
 
 1. Start the local MySQL and MinIO services and configure `server/.env` as described in the [server setup](../docs/agent-guidance/AGENTS-01.md#bootstrap-a-dev-machine-order-matters). Use `NODE_ENV=development`, the local database and bucket, and the same encryption key and salt that the API uses.
 2. With the base schema loaded and server npm dependencies installed, run `.\setup-local-api.bat -SetupOnly` from the repository root to apply pending migrations if needed.
-3. Run `.\SeedStuff\seed-massive.bat` and enter a shared development password at the masked prompt. From PowerShell, you can also run `.\SeedStuff\seed-massive.ps1`.
-4. Start the API and sign in using the accounts below.
+3. Run `.\SeedStuff\seed-massive.bat` and enter a shared development password at the masked prompt. Use at least 12 characters, or use at least 8 characters with a mix of at least three types (uppercase letters, lowercase letters, numbers, and symbols). Avoid common passwords and stay within 72 bytes. From PowerShell, you can also run `.\SeedStuff\seed-massive.ps1`.
+4. Wait until the script prints `Loaded 503 synthetic accounts, 523 appointments, and 150 linked PDFs.` on a fresh import. The batch launcher pauses on failure so you can read the error above the exit code. If the password fails a check, the loader reports the rule that failed before it connects to MySQL.
+5. Start the API and sign in with `ADM01_ms@psu.edu.ph` using the password you entered. In the desktop admin's account list, search for `_ms@psu.edu.ph` to find the fixture accounts. The desktop must connect to the local API that uses the database in `server/.env`.
 
 `MassiveSeed.sql` supplies the roster. The loader assigns roles, adds related records, encrypts clinical fields using the local vault, and uploads documents. Import the SQL directly only if you want the roster with password sign-in disabled. Running the launcher afterward completes the import.
 

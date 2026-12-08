@@ -1,5 +1,6 @@
 import { T, inputStyle, rolePill } from '../../theme';
 import Icon from '../../shared/ui/Icon';
+import AccountRoleFilter from './AccountRoleFilter';
 
 export interface AccountListRow {
   id: number;
@@ -18,9 +19,6 @@ export interface AccountListRow {
 interface ActiveAccountsProps {
   searchTerm: string;
   setSearchTerm: React.Dispatch<React.SetStateAction<string>>;
-  usersList: AccountListRow[];
-  activeUsersCount: number;
-  suspendedUsersCount: number;
   setShowCreateUserModal: React.Dispatch<React.SetStateAction<boolean>>;
   userRoleFilter: string;
   setUserRoleFilter: React.Dispatch<React.SetStateAction<string>>;
@@ -42,9 +40,6 @@ interface ActiveAccountsProps {
 export default function ActiveAccounts({
   searchTerm,
   setSearchTerm,
-  usersList,
-  activeUsersCount,
-  suspendedUsersCount,
   setShowCreateUserModal,
   userRoleFilter,
   setUserRoleFilter,
@@ -62,6 +57,10 @@ export default function ActiveAccounts({
   archivingUserId,
   userActionFeedback,
 }: ActiveAccountsProps) {
+  const accountCount = processedUsers.length;
+  const activeUsersCount = processedUsers.filter(user => user.status === 'Active').length;
+  const suspendedUsersCount = accountCount - activeUsersCount;
+
   return (
     <div className="admin-bounded-view admin-accounts">
       {/* Search + count row */}
@@ -90,12 +89,12 @@ export default function ActiveAccounts({
         </div>
 
         <div className="admin-account-counts">
-          <span style={{
+          <span role="status" style={{
             padding: '5px 12px', borderRadius: T.radius.pill,
             background: T.sage200, color: T.primary,
             fontSize: 12, fontWeight: 700,
           }}>
-            {usersList.length} accounts
+            {accountCount} {accountCount === 1 ? 'account' : 'accounts'}
           </span>
           <span style={{ fontSize: 12.5, color: T.textSub }}>
             {activeUsersCount} active · {suspendedUsersCount} suspended
@@ -131,15 +130,7 @@ export default function ActiveAccounts({
 
       <div className="admin-user-filterbar">
         <div className="admin-user-filter-groups">
-          <label className="admin-account-filter">Role
-            <select aria-label="Filter accounts by role" value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value)}>
-              {[
-                ['ALL', 'All roles'], ['DOCTOR', 'Doctor'], ['DENTIST', 'Dentist'], ['NURSE', 'Nurse'],
-                ['STUDENT', 'Student'], ['FACULTY', 'Faculty'], ['NON_TEACHING', 'Non-Teaching'],
-                ['EMERGENCY_RESPONDER', 'Responder'], ['ADMIN', 'Admin'],
-              ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
+          <AccountRoleFilter label="Filter accounts by role" value={userRoleFilter} onChange={setUserRoleFilter} />
           <label className="admin-account-filter">Status
             <select aria-label="Filter accounts by status" value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)}>
               <option value="ALL">All statuses</option><option value="Active">Active</option><option value="Suspended">Suspended</option>

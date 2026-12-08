@@ -40,9 +40,11 @@ try {
   if (process.env.NODE_ENV !== 'development' || !loopback.has(dbHost) || !loopback.has(objectStore.hostname)) {
     throw new Error('Use NODE_ENV=development with an isolated loopback MySQL database and MinIO endpoint.');
   }
-  const password = process.env.CLINIC_FIXTURE_PASSWORD;
-  if (!password || !evaluatePasswordStrength(password).isValid || bcrypt.truncates(password)) {
-    throw new Error('Enter a password that meets the development password requirements and fits within 72 bytes.');
+  const password = process.env.CLINIC_FIXTURE_PASSWORD ?? '';
+  const strength = evaluatePasswordStrength(password);
+  if (!strength.isValid) throw new Error(strength.issues.join(' '));
+  if (bcrypt.truncates(password)) {
+    throw new Error('The shared development password must fit within 72 bytes.');
   }
   const passwordHash = await bcrypt.hash(password, 10);
   const { createDbPool, pool, sosPool } = await import('../server/src/db/pool.js');

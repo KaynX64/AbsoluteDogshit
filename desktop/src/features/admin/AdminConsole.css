@@ -35,7 +35,7 @@
 .admin-account-search { position:relative; flex:1 1 260px; max-width:520px; min-width:0; }
 .admin-account-counts { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .admin-account-filter { display:flex; align-items:center; gap:8px; color:var(--text-sub); font-size:12px; }
-.admin-account-filter select { min-height:36px; padding:7px 10px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--surface); color:var(--text); font:inherit; }
+.admin-account-filter :is(select, input[type='date']) { min-height:36px; padding:7px 10px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--surface); color:var(--text); font:inherit; }
 .admin-account-roles { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .admin-accounts-table tbody td { padding:12px 16px; line-height:1.5; }
 .admin-accounts-table td:nth-child(2) { min-width:150px; }
@@ -100,6 +100,9 @@
   border: 1px solid var(--border-soft);
   border-radius: var(--r-lg);
 }
+
+.admin-archived-filterbar { margin: 8px 12px; }
+.admin-archive-date-error { flex-basis: 100%; color: var(--danger); font-size: 12px; }
 
 .admin-user-filter-groups {
   display: flex;
