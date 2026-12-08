@@ -1,14 +1,28 @@
 import { T, inputStyle, rolePill } from '../../theme';
 import Icon from '../../shared/ui/Icon';
+import AccountRoleFilter from './AccountRoleFilter';
 
 import type { AccountListRow } from './ActiveAccounts';
+
+export type ArchivePeriod = 'all' | '7' | '30' | '90' | 'custom';
+export type ArchiveDateRange = { from: string; to: string };
+export type ArchiveSort = 'id_asc' | 'name_asc' | 'archived_desc' | 'archived_asc';
 
 interface ArchivedAccountsProps {
   archivedUsersError: string;
   loadingArchivedUsers: boolean;
   archivedUsers: AccountListRow[];
   archivedSearchTerm: string;
-  setArchivedSearchTerm: React.Dispatch<React.SetStateAction<string>>;
+  setArchivedSearchTerm: (value: string) => void;
+  roleFilter: string;
+  setRoleFilter: (value: string) => void;
+  period: ArchivePeriod;
+  setPeriod: (value: ArchivePeriod) => void;
+  dateRange: ArchiveDateRange;
+  setDateRange: (value: ArchiveDateRange) => void;
+  invalidDateRange: boolean;
+  sort: ArchiveSort;
+  setSort: (value: ArchiveSort) => void;
   filteredArchivedUsers: AccountListRow[];
 }
 
@@ -18,6 +32,15 @@ export default function ArchivedAccounts({
   archivedUsers,
   archivedSearchTerm,
   setArchivedSearchTerm,
+  roleFilter,
+  setRoleFilter,
+  period,
+  setPeriod,
+  dateRange,
+  setDateRange,
+  invalidDateRange,
+  sort,
+  setSort,
   filteredArchivedUsers,
 }: ArchivedAccountsProps) {
   return (
@@ -74,13 +97,47 @@ export default function ArchivedAccounts({
                 }}
               />
             </div>
-            <span style={{ fontSize: 12.5, color: T.textSub }}>
+            <span role="status" style={{ fontSize: 12.5, color: T.textSub }}>
               {filteredArchivedUsers.length} of {archivedUsers.length} accounts
             </span>
           </div>
-          {filteredArchivedUsers.length === 0 ? (
+          <div className="admin-user-filterbar admin-archived-filterbar">
+            <div className="admin-user-filter-groups">
+              <AccountRoleFilter label="Filter archived accounts by role" value={roleFilter} onChange={setRoleFilter} />
+              <label className="admin-account-filter">Archived
+                <select aria-label="Filter archived accounts by date" value={period} onChange={event => setPeriod(event.target.value as ArchivePeriod)}>
+                  <option value="all">All dates</option>
+                  <option value="7">Last 7 days</option>
+                  <option value="30">Last 30 days</option>
+                  <option value="90">Last 90 days</option>
+                  <option value="custom">Choose dates</option>
+                </select>
+              </label>
+              {period === 'custom' && (
+                <>
+                  <label className="admin-account-filter">From
+                    <input type="date" aria-label="Archived from" value={dateRange.from} max={dateRange.to || undefined}
+                      onChange={event => setDateRange({ ...dateRange, from: event.target.value })} />
+                  </label>
+                  <label className="admin-account-filter">To
+                    <input type="date" aria-label="Archived to" value={dateRange.to} min={dateRange.from || undefined}
+                      aria-invalid={invalidDateRange} aria-describedby={invalidDateRange ? 'archive-date-range-error' : undefined}
+                      onChange={event => setDateRange({ ...dateRange, to: event.target.value })} />
+                  </label>
+                </>
+              )}
+              <select className="admin-filter-sort" aria-label="Sort archived accounts" value={sort} onChange={event => setSort(event.target.value as ArchiveSort)}>
+                <option value="id_asc">ID: Lowest first</option>
+                <option value="archived_desc">Newest archived</option>
+                <option value="archived_asc">Oldest archived</option>
+                <option value="name_asc">Name: A to Z</option>
+              </select>
+            </div>
+            {invalidDateRange && <span id="archive-date-range-error" role="alert" className="admin-archive-date-error">Choose an end date on or after the start date.</span>}
+          </div>
+          {invalidDateRange ? null : filteredArchivedUsers.length === 0 ? (
             <div style={{ padding: 40, textAlign: 'center', color: T.textMuted, fontSize: 13 }}>
-              No archived accounts match your search.
+              No archived accounts match your filters.
             </div>
           ) : (
             <div className="vd-table-wrap admin-scroll-region" role="region" aria-label="Archived account records" tabIndex={0}>
@@ -96,7 +153,7 @@ export default function ArchivedAccounts({
                 </thead>
                 <tbody>
                   {filteredArchivedUsers.map((archivedUser) => (
-                    <tr key={archivedUser.id}>
+                    <tr key={`${archivedUser.id}:${archivedUser.role}`}>
                       <td style={{ color: T.textSub, fontWeight: 600, fontFamily: T.mono, fontSize: 12 }}>
                         {archivedUser.id}
                       </td>

@@ -66,6 +66,12 @@ Administrators can review **Incident Records** and its PDFs without a responder 
 
 Users & roles uses compact role/status dropdowns alongside the Qualified responders filter and sorting control to leave more room for accounts. Active and Archived accounts share smaller search controls and wider, horizontally scrollable table columns. Expand **About account permissions** below the active list for the permissions explanation.
 
+On Active accounts, the green total and the active/suspended counts update as search and filters narrow the list.
+
+On Archived accounts, filter by role and archive date, then sort by user ID, name, or archive date. The count shows how many accounts match your search and filters.
+
+Under **Archived**, select **Choose dates** to pick a range. Both selected dates are included. Fill either date on its own to search from that date onward or up to that date.
+
 The Admin Terminal focuses its command prompt as soon as the tab opens. Press Enter to run a command and keep typing in the prompt. New output stays in view while the terminal is following the latest line. Requests time out without locking the prompt.
 
 Hover over an analytics line graph to highlight the nearest reporting day and see its count. Use **View data** to read the same values with the keyboard. Expanded tables scroll within the workspace.

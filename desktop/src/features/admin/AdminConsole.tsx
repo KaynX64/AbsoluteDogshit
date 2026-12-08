@@ -8,8 +8,8 @@ import { useActionFeedback } from '../../shared/ui/feedback';
 import Dialog from '../../shared/ui/Dialog';
 import HealthProfileEditor, { type HealthProfileDraft } from './HealthProfileEditor';
 import { I } from './adminIcons';
-import ActiveAccounts from './ActiveAccounts';
-import ArchivedAccounts from './ArchivedAccounts';
+import ActiveAccounts, { type AccountListRow } from './ActiveAccounts';
+import ArchivedAccounts, { type ArchiveDateRange, type ArchivePeriod, type ArchiveSort } from './ArchivedAccounts';
 import AuditPanels from './AuditPanels';
 import DatabaseStudio from './DatabaseStudio';
 // desktop/src/features/admin/AdminConsole.tsx
@@ -110,7 +110,7 @@ export default function AdminConsole({
   const [auditSubTab, setAuditSubTab] = useState<'mutations' | 'phi'>('phi');
 
   const [usersList, setUsersList] = useState<any[]>([]);
-  const [archivedUsers, setArchivedUsers] = useState<any[]>([]);
+  const [archivedUsers, setArchivedUsers] = useState<AccountListRow[]>([]);
   const [loadingArchivedUsers, setLoadingArchivedUsers] = useState(false);
   const [archivedUsersError, setArchivedUsersError] = useState('');
   const [mutationLogs, setMutationLogs] = useState<any[]>([]);
@@ -118,6 +118,10 @@ export default function AdminConsole({
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [archivedSearchTerm, setArchivedSearchTerm] = useState('');
+  const [archivedRoleFilter, setArchivedRoleFilter] = useState('ALL');
+  const [archivePeriod, setArchivePeriod] = useState<ArchivePeriod>('all');
+  const [archiveDateRange, setArchiveDateRange] = useState<ArchiveDateRange>({ from: '', to: '' });
+  const [archiveSort, setArchiveSort] = useState<ArchiveSort>('id_asc');
   const [editingUser, setEditingUser] = useState<any | null>(null);
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
   const [isSavingUser, setIsSavingUser] = useState(false);
@@ -438,12 +442,37 @@ export default function AdminConsole({
       }
     });
 
-    const archivedQuery = archivedSearchTerm.trim().toLowerCase();
-    const filteredArchivedUsers = archivedUsers.filter((user) =>
-      [user.id, user.name, user.email, user.role].some((value) =>
+  const archivedQuery = archivedSearchTerm.trim().toLowerCase();
+  const { from: archiveFrom, to: archiveTo } = archiveDateRange;
+  const invalidArchiveDateRange = archivePeriod === 'custom' && Boolean(archiveFrom && archiveTo && archiveFrom > archiveTo);
+  let archiveCutoff: number | null = null;
+  let archiveBefore: number | null = null;
+  if (archivePeriod === 'custom') {
+    if (archiveFrom) archiveCutoff = new Date(`${archiveFrom}T00:00:00`).getTime();
+    if (archiveTo) {
+      const endDate = new Date(`${archiveTo}T00:00:00`);
+      archiveBefore = endDate.setDate(endDate.getDate() + 1);
+    }
+  } else if (archivePeriod !== 'all') {
+    archiveCutoff = Date.now() - Number(archivePeriod) * 86_400_000;
+  }
+  const filteredArchivedUsers = archivedUsers
+    .filter((user) => {
+      const matchesRole = archivedRoleFilter === 'ALL' || user.role === archivedRoleFilter;
+      const archivedAt = Date.parse(user.archived_at ?? '');
+      const matchesDate = (archiveCutoff === null || archivedAt >= archiveCutoff)
+        && (archiveBefore === null || archivedAt < archiveBefore);
+      const matchesSearch = !archivedQuery || [user.id, user.name, user.email, user.role].some(value =>
         String(value ?? '').toLowerCase().includes(archivedQuery),
-      ),
-    );
+      );
+      return !invalidArchiveDateRange && matchesRole && matchesDate && matchesSearch;
+    })
+    .sort((a, b) => {
+      if (archiveSort === 'id_asc') return a.id - b.id;
+      if (archiveSort === 'name_asc') return a.name.localeCompare(b.name) || a.id - b.id;
+      const dateOrder = (Date.parse(a.archived_at ?? '') || 0) - (Date.parse(b.archived_at ?? '') || 0);
+      return (archiveSort === 'archived_asc' ? dateOrder : -dateOrder) || a.id - b.id;
+    });
 
   const processedPhiLogs = phiLogs
     .filter((log) => {
@@ -935,8 +964,6 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
 
   useTabMotion(activeTab, ['users', 'archived'], tab => `admin-account-panel-${tab}`,
     activeTab === 'users' || activeTab === 'archived');
-  const activeUsersCount = usersList.filter((u) => u.status === 'Active').length;
-  const suspendedUsersCount = usersList.length - activeUsersCount;
 
   return (
     <div className="admin-workspace">
@@ -1037,9 +1064,6 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
         <ActiveAccounts
           searchTerm={searchTerm}
           setSearchTerm={setSearchTerm}
-          usersList={usersList}
-          activeUsersCount={activeUsersCount}
-          suspendedUsersCount={suspendedUsersCount}
           setShowCreateUserModal={setShowCreateUserModal}
           userRoleFilter={userRoleFilter}
           setUserRoleFilter={setUserRoleFilter}
@@ -1072,6 +1096,15 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
           archivedUsers={archivedUsers}
           archivedSearchTerm={archivedSearchTerm}
           setArchivedSearchTerm={setArchivedSearchTerm}
+          roleFilter={archivedRoleFilter}
+          setRoleFilter={setArchivedRoleFilter}
+          period={archivePeriod}
+          setPeriod={setArchivePeriod}
+          dateRange={archiveDateRange}
+          setDateRange={setArchiveDateRange}
+          invalidDateRange={invalidArchiveDateRange}
+          sort={archiveSort}
+          setSort={setArchiveSort}
           filteredArchivedUsers={filteredArchivedUsers}
         />
       )}
