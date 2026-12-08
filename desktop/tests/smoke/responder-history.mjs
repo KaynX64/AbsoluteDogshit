@@ -145,6 +145,38 @@ export async function verifyResponderHistory(run, wait, screenshot, resize) {
   await run("smoke.click('Clear filters', '.rh-toolbar button')");
   await wait("document.querySelector('#responder-record-panel').textContent.includes('Synthetic Campus Member')");
   await screenshot?.('responder-alert-history');
+
+  const originalViewport = await run('({ width: innerWidth, height: innerHeight })');
+  await resize?.(1920, 1080);
+  await run(`smoke.detailTrigger = document.querySelector('#responder-record-panel tbody button');
+    smoke.detailTrigger.focus(); smoke.detailTrigger.click()`);
+  await wait(`document.querySelector('dialog[aria-label="Incident history"][open] .rh-timeline li:last-child')`);
+  assert.equal(await run(`(() => {
+    const dialog = document.querySelector('dialog[aria-label="Incident history"]');
+    const {left, right, width} = dialog.getBoundingClientRect();
+    return Math.abs(left + right - innerWidth) <= 2 && width <= 760 &&
+      getComputedStyle(dialog).backgroundColor === getComputedStyle(dialog.querySelector('.dialog-header')).backgroundColor;
+  })()`), true, 'The visible incident panel is centered and matches the dialog width');
+  await screenshot?.('incident-history-dialog');
+  if (resize) {
+    await resize(480, 420);
+    assert.equal(await run(`(() => {
+      const dialog = document.querySelector('dialog[aria-label="Incident history"]');
+      const close = dialog.querySelector('.rh-detail-close');
+      const grid = dialog.querySelector('.rh-detail-grid');
+      dialog.scrollTop = dialog.scrollHeight;
+      const {left, top, width, height} = close.getBoundingClientRect();
+      return dialog.scrollTop > 0 && dialog.scrollWidth === dialog.clientWidth &&
+        grid.children[0].offsetLeft === grid.children[1].offsetLeft &&
+        close.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    })()`), true, 'Short and narrow windows scroll vertically, stack the fields, and keep Close reachable');
+    await run(`document.querySelector('dialog[aria-label="Incident history"]').scrollTop = 0`);
+    await screenshot?.('incident-history-dialog-narrow');
+  }
+  await run(`document.querySelector('dialog[aria-label="Incident history"] .rh-detail-close').click()`);
+  await wait('document.activeElement === smoke.detailTrigger');
+  await resize?.(originalViewport.width, originalViewport.height);
+
   await run("window.fetch = smoke.beforeHistoryFetch; smoke.click('Queue', '.sb-item'); window.dispatchEvent(new Event('focus'))");
   await wait("document.querySelector('#rx-frequency')?.getClientRects().length");
   assert.equal(await run("document.querySelector('#rx-frequency').value"), 'Unfinished consultation draft fixture', 'History navigation preserves unfinished clinical work');

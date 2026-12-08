@@ -29,5 +29,7 @@ Use the sidebar to change workspaces. In tab groups, use Left and Right Arrow to
 
 Modal dialogs keep the keyboard inside and return focus when dismissed. Read-only previews support clicking outside. Editable dialogs use their Close, Cancel, or Return to form actions. During a save, wait for the result. For a failed save, use the action again after reviewing the error. SOS incident documentation still supports **Skip for now**.
 
+Incident history and filed incident details use a centered panel with a sticky Close control. The details stack into one column in narrow windows. The Incident history check covers centering at 1920 × 1080, scrolling at 480 × 420, and focus return to the selected row.
+
 Add account has one scrolling field body between a stationary header and footer. Cancel/Create account remain at the card's bottom, without overlaying permission cards or leaving visible fields below the buttons. The Admin layout check verifies this at 1366×768, 1024×720, 620×900 and 800×520, at the top/middle/bottom of a long permissions form, in light and dark modes.
 

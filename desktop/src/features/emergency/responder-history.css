@@ -32,12 +32,61 @@
 .rh-empty { padding:40px 16px; text-align:center; color:var(--text-sub); }
 .rh-empty h2 { color:var(--text); font-size:18px; }
 .rh-alert { padding:12px 16px; border:1px solid var(--warning-border,var(--border)); border-radius:12px; background:var(--warning-soft); color:var(--text); line-height:1.5; }
-.rh-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:18px 0; }
+.desktop-dialog.rh-detail-dialog {
+  --rh-detail-inset: clamp(16px, 4vw, 24px);
+  max-width:760px;
+  background:var(--surface);
+  border:1px solid var(--border);
+}
+.rh-detail-dialog > .dialog-header {
+  display:flex;
+  flex-wrap:nowrap;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:16px;
+  padding:16px var(--rh-detail-inset);
+  border-bottom:1px solid var(--border);
+}
+.rh-detail-dialog h2 { margin-top:4px; overflow-wrap:anywhere; }
+.rh-detail-close { flex:none; width:36px; min-height:36px; padding:0; }
+.rh-detail-body { display:grid; gap:20px; padding:20px var(--rh-detail-inset) var(--rh-detail-inset); }
+.rh-detail-body :is(p,h3,h4) { margin:0; }
+.rh-detail-body .rh-alert p { margin-bottom:8px; }
+.rh-detail-section { display:grid; gap:12px; min-width:0; }
+.rh-detail-section > :is(.rh-badge,.rh-button) { justify-self:start; }
+.rh-detail-section h4 { margin-bottom:4px; }
+.rh-detail-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px 20px;
+  margin:0;
+  padding:14px 16px;
+  border:1px solid var(--border);
+  border-radius:var(--r-md);
+  background:var(--surface-muted);
+}
 .rh-detail-grid dt { color:var(--text-sub); font-size:12px; margin-bottom:4px; }
 .rh-detail-grid dd { margin:0; overflow-wrap:anywhere; }
-.rh-timeline { padding-left:22px; }
-.rh-timeline li { padding:0 0 16px 4px; }
-.rh-timeline small { display:block; color:var(--text-sub); margin-top:4px; }
+.rh-timeline { margin:0; padding:0; list-style:none; }
+.rh-timeline li { position:relative; padding:0 0 12px 20px; }
+.rh-timeline li:last-child { padding-bottom:0; }
+.rh-timeline li::before {
+  content:'';
+  position:absolute;
+  inset:5px auto auto 2px;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--primary);
+}
+.rh-timeline li:not(:last-child)::after {
+  content:'';
+  position:absolute;
+  inset:15px auto -3px 5px;
+  width:2px;
+  background:var(--border-strong);
+}
+.rh-timeline small { display:block; color:var(--text-sub); margin-top:3px; font-size:12px; }
 .rh-editor { display:flex; flex-direction:column; gap:16px; }
 .rh-editor label { display:flex; flex-direction:column; gap:7px; font-weight:700; font-size:13px; }
 .rh-editor textarea { width:100%; min-height:130px; resize:vertical; line-height:1.6; }
@@ -48,7 +97,8 @@
 .rh-modal > .dialog-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
 .rh-modal h2 { margin:6px 0 0; display:flex; gap:8px; align-items:center; }
 .rh-editor label .rh-muted { font-weight:400; font-size:12px; }
-@media(max-width:760px) { .rh-detail-grid { grid-template-columns:1fr; } .rh-toolbar label { width:100%; } .rh-search { min-width:0; } .rh-heading h1 { font-size:24px; } }
+@media(max-width:560px) { .rh-detail-grid { grid-template-columns:1fr; } }
+@media(max-width:760px) { .rh-toolbar label { width:100%; } .rh-search { min-width:0; } .rh-heading h1 { font-size:24px; } }
 
 /* Records own their scroll region even while a clinical draft stays mounted. */
 @media screen and (min-width:1024px) and (min-height:700px) {

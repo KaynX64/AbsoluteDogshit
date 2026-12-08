@@ -18,6 +18,8 @@ server/node_modules/
 
 # Build Outputs
 /backups/
+/backupKeys/
+/backup-recipient.crt
 dist/
 build/
 desktop/dist/

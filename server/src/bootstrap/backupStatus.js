@@ -14,10 +14,11 @@ export function followBackupStatus(project, since, runningBackups, options) {
   if (signal.aborted) return;
 
   const logsByContainer = new Map();
-  function followLogs(id, manual, tail) {
+  function followLogs(id, manual, tail, from) {
     if (!containerId.test(id) || logsByContainer.has(id) || signal.aborted) return;
 
-    const logs = spawn('docker', ['logs', '--follow', '--tail', tail, id], {
+    const recent = from ? ['--since', from] : [];
+    const logs = spawn('docker', ['logs', '--follow', '--tail', tail, ...recent, id], {
       ...options, stdio: ['ignore', 'pipe', 'pipe'],
     });
     logsByContainer.set(id, logs);
@@ -54,7 +55,9 @@ export function followBackupStatus(project, since, runningBackups, options) {
 
     const manual = labels['com.docker.compose.oneoff']?.toLowerCase() === 'true';
     if (event.Action === 'start') {
-      followLogs(id, manual, '5');
+      // A restarted scheduler retains its old logs. Start with this container run.
+      const startedAt = Number.isSafeInteger(event.time) ? String(event.time) : since;
+      followLogs(id, manual, '5', startedAt);
     } else if (event.Action === 'die') {
       logsByContainer.delete(id);
       if (manual && /^\d+$/.test(labels.exitCode) && labels.exitCode !== '0') {

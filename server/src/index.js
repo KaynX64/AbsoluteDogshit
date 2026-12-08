@@ -67,7 +67,8 @@ try {
   await startup;
   if (!startupController.signal.aborted) {
     recordOperation('Server ready.');
-    void ensureBackupScheduler(startupController.signal, { showStatus: process.env.npm_lifecycle_event === 'dev' });
+    const showBackupStatus = ['dev', 'start'].includes(process.env.npm_lifecycle_event);
+    void ensureBackupScheduler(startupController.signal, { showStatus: showBackupStatus });
   }
 } catch (error) {
   if (!startupController.signal.aborted || error !== startupController.signal.reason) {

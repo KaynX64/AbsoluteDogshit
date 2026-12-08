@@ -39,6 +39,16 @@ write_mysql_config() {
     printf '[client]\nuser=root\npassword="%s"\n' "$password" > "$work_dir/mysql.cnf"
 }
 
+wait_for_mysql() {
+    local deadline=$((SECONDS + 60))
+    log 'Checking MySQL readiness'
+    until timeout 5s mysql --defaults-file="$work_dir/mysql.cnf" --host=mysql --protocol=TCP \
+        --connect-timeout=3 --database="$MYSQL_DATABASE" --execute='SELECT 1' >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || fail 'MySQL did not become ready. Check service readiness, database name, and credentials.'
+        sleep 2
+    done
+}
+
 s3() {
     AWS_ACCESS_KEY_ID=$MINIO_ROOT_USER AWS_SECRET_ACCESS_KEY=$MINIO_ROOT_PASSWORD \
         AWS_DEFAULT_REGION=$S3_REGION AWS_EC2_METADATA_DISABLED=true \
@@ -66,11 +76,13 @@ capture() {
     trap 'exit 143' TERM
     stamp=$(date -u -d "@$started" +%Y%m%dT%H%M%SZ)
     work_dir=$(mktemp -d) || fail 'Could not create the temporary workspace.'
+    write_mysql_config
+    wait_for_mysql
+
     stage_dir=$(mktemp -d "$backup_root/.valetudo-$stamp-XXXXXXXX") || fail 'Could not write to the backup directory.'
     target=$backup_root/${stage_dir##*/.}
 
     log '[1/3] Exporting MySQL'
-    write_mysql_config
     if ! mysqldump --defaults-file="$work_dir/mysql.cnf" --host=mysql --protocol=TCP \
         --single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF \
         --routines --events --triggers --default-character-set=utf8mb4 \
