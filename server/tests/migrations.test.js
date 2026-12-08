@@ -169,14 +169,43 @@ test('migration 021 retires shared seed credentials and preserves rotated accoun
   const newHash = await bcrypt.hash('Local fixture credential 3!', 4);
   const connection = await pool.getConnection();
   try {
-    assert.deepEqual(await seedDevelopmentAccounts(connection, newHash), { loaded: false, restored: 6 });
-    assert.deepEqual(await seedDevelopmentAccounts(connection, newHash), { loaded: false, restored: 0 });
+    assert.deepEqual(await seedDevelopmentAccounts(connection, newHash), { loaded: false, updated: 6 });
+    assert.deepEqual(await seedDevelopmentAccounts(connection, newHash), { loaded: false, updated: 0 });
   } finally {
     connection.release();
   }
   const [restored] = await pool.query(`SELECT user_id, is_active FROM USERS WHERE password_hash = ? ORDER BY user_id`, [newHash]);
   assert.deepEqual(restored.map(account => account.user_id), [1, 2, 3, 7, 12, 51]);
   assert.ok(restored.every(account => account.is_active === 1));
+});
+
+test('a fixture password reset replaces existing credentials and invalidates their sessions', { skip }, async t => {
+  const pool = await fixture(t);
+  const firstHash = await bcrypt.hash('First local fixture password!', 4);
+  const replacementHash = await bcrypt.hash('Second local fixture password!', 4);
+  const connection = await pool.getConnection();
+  try {
+    assert.deepEqual(await seedDevelopmentAccounts(connection, firstHash, { resetPassword: true }), { loaded: false, updated: 9 });
+    await connection.query("UPDATE USERS SET is_active = FALSE, password_hash = 'disabled-fixture' WHERE user_id = 12");
+    await connection.query('UPDATE USERS SET is_active = FALSE WHERE user_id = 8');
+    await connection.query("UPDATE USERS SET google_subject = 'linked-fixture' WHERE user_id = 6");
+    await connection.query('UPDATE USERS SET deleted_at = UTC_TIMESTAMP() WHERE user_id = 4');
+    await connection.query(`INSERT INTO USERS (user_id, email, password_hash, first_name, last_name)
+      VALUES (51, 'unrelated@example.invalid', ?, 'Other', 'Person')`, [firstHash]);
+
+    const accounts = 'SELECT user_id, password_hash, is_active, session_version FROM USERS ORDER BY user_id';
+    const [before] = await connection.query(accounts);
+    assert.deepEqual(await seedDevelopmentAccounts(connection, replacementHash, { resetPassword: true }), { loaded: false, updated: 6 });
+    const [after] = await connection.query(accounts);
+    assert.deepEqual(after, before.map(account => [4, 6, 8, 51].includes(account.user_id) ? account : {
+      ...account,
+      password_hash: replacementHash,
+      is_active: 1,
+      session_version: account.session_version + 1,
+    }));
+  } finally {
+    connection.release();
+  }
 });
 
 test('concurrent first sign-ins bind one subject to the eligible account', { skip }, async t => {

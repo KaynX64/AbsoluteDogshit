@@ -14,7 +14,7 @@ export async function loadDevelopmentFixture(connection, database) {
   await connection.query(fixture);
 }
 
-export async function seedDevelopmentAccounts(connection, passwordHash) {
+export async function seedDevelopmentAccounts(connection, passwordHash, { resetPassword = false } = {}) {
   // The SQL fixture commits its own transaction, so hold a session lock across the empty check.
   const [[{ acquired }]] = await connection.query(
     "SELECT GET_LOCK(CONCAT('valetudo-seed:', SHA1(DATABASE())), 10) AS acquired",
@@ -25,19 +25,20 @@ export async function seedDevelopmentAccounts(connection, passwordHash) {
     if (!account) {
       await connection.query('SET @fixture_password_hash = ?', [passwordHash]);
       await connection.query(await readFile(fixturePath, 'utf8'));
-      return { loaded: true, restored: 0 };
+      return { loaded: true, updated: 0 };
     }
 
     const [[{ matches }]] = await connection.query(`SELECT COUNT(*) AS matches FROM USERS WHERE ${knownDemoIdentity}`);
     if (!matches) throw new Error('The database has accounts and contains no recognized development fixture.');
 
     const [{ affectedRows }] = await connection.execute(
-      `UPDATE USERS SET password_hash = ?, is_active = TRUE, version = version + 1
-       WHERE (${knownDemoIdentity}) AND BINARY password_hash LIKE 'disabled-%'
-         AND deleted_at IS NULL AND google_subject IS NULL`,
-      [passwordHash],
+      `UPDATE USERS SET password_hash = ?, is_active = TRUE, version = version + 1,
+                        session_version = session_version + 1
+       WHERE (${knownDemoIdentity}) AND deleted_at IS NULL AND google_subject IS NULL
+         AND (BINARY password_hash LIKE 'disabled-%' OR (? = TRUE AND is_active = TRUE))`,
+      [passwordHash, resetPassword],
     );
-    return { loaded: false, restored: affectedRows };
+    return { loaded: false, updated: affectedRows };
   } catch (error) {
     await connection.rollback();
     throw error;

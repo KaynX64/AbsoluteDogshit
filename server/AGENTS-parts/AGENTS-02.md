@@ -40,7 +40,7 @@ Set `VALETUDO_MIGRATION_TEST_PORT` for a disposable MySQL 8 instance to include 
 
 `node --test tests/<file>.test.js` from `server/`. The crypto vault suite checks v2 envelopes and startup configuration in isolated processes. `scripts/encrypt-plaintext-health-profiles.js` is a one-off tool for encrypting legacy plaintext rows.
 
-[seedData.sql](../seedData.sql) loads the development fixture with a shared password after migrations on a fresh local database. `npm run seed:development` uses `CLINIC_FIXTURE_PASSWORD` to load the fixture or restore disabled fixture passwords. `npm run seed:clinic -- --development-fixture` adds the clinic walkthrough. [Local fixture setup](../../README.md#synthetic-clinic-data)
+[seedData.sql](../seedData.sql) loads the development fixture with a shared password after migrations on a fresh local database. `npm run seed:development` uses `CLINIC_FIXTURE_PASSWORD` to load the fixture or restore disabled fixture passwords. Pass `-- --reset-password` to reset active fixture passwords too, or run `reset-development-password.bat` to enter the password at a masked prompt. `npm run seed:clinic -- --development-fixture` adds the clinic walkthrough. [Local fixture setup](../../README.md#synthetic-clinic-data)
 
 ## Security controls to preserve
 

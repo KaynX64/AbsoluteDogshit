@@ -362,18 +362,16 @@ With SMTP and `SMTP_TEST_RECIPIENTS` set in `server/.env`, run `node tests/smtp.
 
 For the nine original fixture accounts with the shared password `Password123!`, load [schema.sql](server/schema.sql) into a fresh, isolated local MySQL database. Run `npm run migrate` from `server/`, then import [seedData.sql](server/seedData.sql) in that database. Migration 021 retires existing legacy credentials, so finish migrations before importing the shared-password fixture. On desktop, use `admin@psu.edu.ph`. On mobile, use `student@psu.edu.ph`.
 
-To provision or restore fixture credentials with a password of your choice, set `NODE_ENV=development` in `server/.env` and run these commands from `server/` in PowerShell 7.
+To set or change the shared fixture password on Windows, set `NODE_ENV=development` in `server/.env` and point it at an isolated local MySQL database. With the base schema and migrations applied, run either command from the repository root.
 
 ```powershell
-$env:CLINIC_FIXTURE_PASSWORD = Read-Host -MaskInput 'Development fixture password'
-try {
-    npm run seed:development
-} finally {
-    Remove-Item Env:CLINIC_FIXTURE_PASSWORD
-}
+.\reset-development-password.bat
+.\server\scripts\reset-development-password.ps1
 ```
 
-On an empty database, this loads the standard fixture with password sign-in enabled. On an existing development database, it restores sign-in for recognized unarchived fixture accounts with disabled passwords and no linked Google identity. Use `admin@psu.edu.ph` on desktop or `student@psu.edu.ph` on mobile with the password set for that account.
+Both scripts prompt for a password each time without echoing it. On an empty database, they load the standard fixture. On a seeded database, they set the password for active or password-disabled fixture accounts that are unarchived and have no linked Google identity. Use the new password on desktop as `admin@psu.edu.ph` or on mobile as `student@psu.edu.ph`.
+
+From `server/`, set `CLINIC_FIXTURE_PASSWORD` in the current process and run `npm run seed:development -- --reset-password` to perform the same reset directly. The command without `--reset-password` loads the fixture or restores disabled passwords.
 
 With `CLINIC_FIXTURE_PASSWORD` set, `npm run seed:clinic -- --development-fixture` adds six patients, appointments, two live queue tickets, medical and dental history, and inventory with low stock and near-expiry and expired lots. Sign in as `clinic-avery@example.invalid` for a waiting patient or `clinic-blair@example.invalid` for a dental consultation in progress. Use a fixture doctor, dentist, or nurse account for the corresponding staff views. Bookings and inventory dates are relative to the database date on the first run.
 

@@ -5,6 +5,7 @@ import { seedDevelopmentAccounts } from './load-development-fixture.js';
 
 const loopback = ['127.0.0.1', 'localhost', '::1'];
 const password = process.env.CLINIC_FIXTURE_PASSWORD;
+const resetPassword = process.argv.includes('--reset-password');
 let pools = [];
 let connection;
 
@@ -21,10 +22,15 @@ try {
   const fixturePool = createDbPool(1, { multipleStatements: true });
   pools.push(fixturePool);
   connection = await fixturePool.getConnection();
-  const { loaded, restored } = await seedDevelopmentAccounts(connection, await bcrypt.hash(password, 10));
-  console.log(loaded
-    ? 'Loaded the development fixture with password sign-in enabled.'
-    : `Restored password sign-in for ${restored} development fixture accounts.`);
+  const { loaded, updated } = await seedDevelopmentAccounts(connection, await bcrypt.hash(password, 10), { resetPassword });
+  if (loaded) {
+    console.log('Loaded the development fixture with password sign-in enabled.');
+  } else if (resetPassword) {
+    if (!updated) throw new Error('No development fixture accounts are eligible for a password reset.');
+    console.log(`Reset the password for ${updated} development fixture accounts.`);
+  } else {
+    console.log(`Restored password sign-in for ${updated} development fixture accounts.`);
+  }
 } catch (error) {
   console.error('Development fixture failed:', error.code || error.message);
   process.exitCode = 1;
