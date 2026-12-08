@@ -80,7 +80,7 @@ export default function QualificationDetail({ detail, overview, appointment, dra
             <option value="not_assessed">Not assessed</option><option value="passed">Passed</option><option value="failed">Needs further training</option></select></label>
           <label className="qualification-wide">Assessment notes<textarea value={assessment.notes || ''} disabled={!canReview || busy} maxLength={4000} onChange={event => setAssessment({ notes: event.target.value })} /></label>
         </div>}
-        {canReview && <label>Decision rationale or requested changes<textarea value={draft.reason} disabled={busy} maxLength={4000} onChange={event => patch({ reason: event.target.value })} /></label>}
+        {canReview && <label>Decision rationale or requested changes (optional for approval)<textarea value={draft.reason} disabled={busy} maxLength={4000} onChange={event => patch({ reason: event.target.value })} /></label>}
       </section>}
       {appointment?.appointment_id && <section className="qualification-section"><h3>Appointment: {label(appointmentStatus).toLowerCase()}</h3>
         <p className="qualification-muted">{label(appointment.level || appointment.appointment_level)} · Valid until {date(appointment.expires_at)}</p>
@@ -115,11 +115,13 @@ export default function QualificationDetail({ detail, overview, appointment, dra
         {canReview && <>
           <button disabled={busy} onClick={() => action('save_assessment')}>Save assessment</button>
           <select aria-label="Review decision" value={decision} disabled={busy} onChange={event => setDecision(event.target.value)}>
-            <option value="">Request changes / reject…</option><option value="needs_information">Request information</option>
-            <option value="training_required">Require training</option><option value="reject">Reject</option>
+            <option value="" disabled hidden>Select a decision…</option>
+            <option value="needs_information">Request information</option>
+            <option value="training_required">Require training</option>
+            <option value="reject">Reject</option>
           </select>
           <button disabled={busy || !decision || !draft.reason.trim()} onClick={() => action(decision)}>Apply decision</button>
-          <button className="qualification-primary" disabled={busy || !draft.reason.trim()} onClick={() => action('approve')}>Approve appointment</button>
+          <button className="qualification-primary" disabled={busy} onClick={() => action('approve')}>Approve appointment</button>
         </>}
       </div>
     </footer>}

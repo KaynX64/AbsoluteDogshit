@@ -61,6 +61,7 @@
 .qualification-detail-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--border);background:var(--surface);flex-shrink:0}
 .qualification-detail-actions>.qualification-toolbar{justify-content:flex-end;flex:1}
 .qualification-detail-actions select{max-width:220px}
+.qualification-detail-actions select:has(>option[value=""]:checked){color:var(--text-sub)}
 .qualification-appointment-controls{display:grid;gap:12px}
 .qualification-detail-body>.qualification-section{padding:20px;margin:0}
 .qualification-section{padding:0 0 20px;margin:0 0 20px;border-bottom:1px solid var(--border)}

@@ -103,8 +103,15 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     await assert.rejects(changeApplication(2,row.application_id,{revision:row.revision,action:'approve',assessment,reason:'Attempt to skip review after resubmission.'}),/Start review/);
     await changeApplication(2,row.application_id,{revision:row.revision,action:'start_review'});
     [[row]] = await db.query('SELECT * FROM RESPONDER_APPLICATIONS WHERE application_id=?',[row.application_id]);
-    const competing = await Promise.allSettled([2, 3].map(id => changeApplication(id, row.application_id, { revision: row.revision, action: 'approve', assessment, reason: 'Passed campus assessment.' })));
+    for (const action of ['needs_information', 'training_required', 'reject']) {
+        await assert.rejects(changeApplication(2, row.application_id, { revision: row.revision, action, reason: ' ' }), /Decision or requested changes is required/);
+    }
+    await assert.rejects(changeApplication(2, row.application_id, { revision: row.revision, action: 'approve', assessment: { ...assessment, notes: '' } }), /Assessment notes is required/);
+    const competing = await Promise.allSettled([2, 3].map(id => changeApplication(id, row.application_id, { revision: row.revision, action: 'approve', assessment })));
     assert.equal(competing.filter(x => x.status === 'fulfilled').length, 1);
+    const approved = await applicationDetail(row.application_id, await qualificationActor(2));
+    assert.equal(approved.decision_reason, null);
+    assert.equal(approved.assessment.notes, assessment.notes);
     assert.equal((await resolveResponderAccess(12)).authorized, true);
     const renewal = await createApplication(12, { requestedLevel: 'community' });
     assert.equal((await resolveResponderAccess(12)).authorized, true, 'Opening renewal preserves valid appointment');
