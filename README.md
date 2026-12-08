@@ -375,6 +375,8 @@ From `server/`, set `CLINIC_FIXTURE_PASSWORD` in the current process and run `np
 
 With `CLINIC_FIXTURE_PASSWORD` set, `npm run seed:clinic -- --development-fixture` adds six patients, appointments, two live queue tickets, medical and dental history, and inventory with low stock and near-expiry and expired lots. Sign in as `clinic-avery@example.invalid` for a waiting patient or `clinic-blair@example.invalid` for a dental consultation in progress. Use a fixture doctor, dentist, or nurse account for the corresponding staff views. Bookings and inventory dates are relative to the database date on the first run.
 
+For a larger team database, run `.\SeedStuff\seed-massive.bat` from the repository root. It imports [MassiveSeed.sql](MassiveSeed.sql), adds 503 synthetic PSU-style accounts with patient profiles and clinic records, and generates and uploads linked PDFs to local MinIO. The launcher prompts for the shared password on each run. [Team setup and example logins](SeedStuff/README.md)
+
 [MySQL-backed tests](server/docs/migrations/MIGRATION-PLAN.md#rehearsal-and-recovery) · [Packaged desktop checks](desktop/README.md#verification) · [Responder qualification fixture](server/docs/workflows/RESPONDER-QUALIFICATIONS.md#deployment-and-synthetic-scenarios)
 
 ## 🔒 Privacy and security

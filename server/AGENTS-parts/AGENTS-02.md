@@ -42,6 +42,8 @@ Set `VALETUDO_MIGRATION_TEST_PORT` for a disposable MySQL 8 instance to include 
 
 [seedData.sql](../seedData.sql) loads the development fixture with a shared password after migrations on a fresh local database. `npm run seed:development` uses `CLINIC_FIXTURE_PASSWORD` to load the fixture or restore disabled fixture passwords. Pass `-- --reset-password` to reset active fixture passwords too, or run `reset-development-password.bat` to enter the password at a masked prompt. `npm run seed:clinic -- --development-fixture` adds the clinic walkthrough. [Local fixture setup](../../README.md#synthetic-clinic-data)
 
+The [massive team fixture](../../SeedStuff/README.md) adds 503 synthetic PSU-style accounts. Its loader upgrades earlier rosters in place and uploads synthetic documents to local MinIO for new installs. The password reset matches registered account IDs and expected addresses using the fixture's import audit record.
+
 ## Security controls to preserve
 
 Keep the CORS allow-list, default TLS requirement, timing-equalized login, role and grant checks, and consent gates. HTTP and Socket.IO consult the Redis denylist when available and check that the account is active. Keep patient data and credentials out of application logs.
