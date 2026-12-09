@@ -8,7 +8,7 @@ import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 import mobileGoogleSignIn from '../src/db/migrations/019-mobile-google-sign-in.js';
 import reviewDemoAccounts from '../src/db/migrations/020-review-demo-accounts.js';
-import { runMigrations } from '../src/db/migrate.js';
+import { runMigrations, verifyMigrations } from '../src/db/migrate.js';
 
 // Opt in with the published port of a disposable local MySQL 8 container.
 const port = Number(process.env.VALETUDO_MIGRATION_TEST_PORT);
@@ -84,7 +84,7 @@ test('fresh schema is adopted once even when two migration runners start togethe
     department: 'PSU Lingayen Quick-Response Unit',
   }]);
   const applied = await Promise.all([runMigrations(pool), runMigrations(pool)]);
-  assert.deepEqual(applied.sort((a, b) => a - b), [0, 26]);
+  assert.deepEqual(applied.sort((a, b) => a - b), [0, 27]);
   assert.equal(await responderFlag(pool), 1);
   const readOnlyPool = {
     // Wrap a fixture connection so completed migrations can only make read queries.
@@ -106,6 +106,24 @@ test('fresh schema is adopted once even when two migration runners start togethe
   assert.equal(await runMigrations(readOnlyPool), 0);
 });
 
+test('merging migration histories preserves completed staff and formulary entries', { skip }, async t => {
+  const pool = await fixture(t);
+  await runMigrations(pool);
+  await pool.query('DROP TABLE ACCOUNT_IMPORT_BATCHES');
+  await pool.query('DELETE FROM SCHEMA_MIGRATIONS WHERE version BETWEEN 23 AND 25');
+  await pool.query(`UPDATE SCHEMA_MIGRATIONS SET version = version - 3, applied_at = '2026-01-01 00:00:00'
+    WHERE version IN (26, 27)`);
+  const [previous] = await pool.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version IN (23, 24) ORDER BY version');
+
+  assert.equal(await runMigrations(pool), 3);
+  const [upgraded] = await pool.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version IN (26, 27) ORDER BY version');
+  assert.deepEqual(upgraded, previous.map(entry => ({ ...entry, version: entry.version + 3 })));
+  const [[receipt]] = await pool.query("SHOW COLUMNS FROM ACCOUNT_IMPORT_BATCHES LIKE 'undone_at'");
+  assert.equal(receipt.Field, 'undone_at');
+  assert.equal(await runMigrations(pool), 0);
+  await verifyMigrations(pool);
+});
+
 test('migration 018 upgrades older appointments without changing their reminder flags', { skip }, async t => {
   const pool = await fixture(t);
   await runMigrations(pool);
@@ -113,7 +131,7 @@ test('migration 018 upgrades older appointments without changing their reminder 
   await pool.query('ALTER TABLE APPOINTMENTS DROP COLUMN last_reminder_lead_minutes');
   await pool.query(`INSERT INTO APPOINTMENTS (patient_user_id, doctor_user_id, date_time, appointment_type, reminder_sent)
     VALUES (5, 2, NOW() + INTERVAL 1 HOUR, 'Medical', TRUE), (5, 2, NOW() + INTERVAL 2 HOUR, 'Medical', FALSE)`);
-  assert.equal(await runMigrations(pool), 9);
+  assert.equal(await runMigrations(pool), 10);
   assert.equal(await runMigrations(pool), 0);
   const [rows] = await pool.query('SELECT reminder_sent, last_reminder_lead_minutes FROM APPOINTMENTS ORDER BY appointment_id');
   assert.deepEqual(rows, [
@@ -147,7 +165,7 @@ test('migration 021 retires shared seed credentials and preserves rotated accoun
     VALUES (51, 'clinic-avery@example.invalid', ?, 'Avery', 'Synthetic Clinic Demo', TRUE)`, [sharedHash]);
   await pool.query('UPDATE USERS SET is_active = FALSE WHERE user_id = 8');
 
-  assert.equal(await runMigrations(pool), 6);
+  assert.equal(await runMigrations(pool), 7);
   assert.equal(await runMigrations(pool), 0);
   const [columns] = await pool.query("SHOW COLUMNS FROM USERS LIKE 'is_demo_account'");
   assert.deepEqual(columns, []);
@@ -279,7 +297,7 @@ test('replay migration removes legacy payloads and retains duplicate outcomes', 
     VALUES ('old-mutation', 2, 'desktop', 'EMR_RECORDS', 'old-record', 'CREATE',
             JSON_OBJECT('notes', 'fixture private text'), 1, 42, 'synced', 'legacy error')
   `);
-  assert.equal(await runMigrations(pool), 26);
+  assert.equal(await runMigrations(pool), 27);
   const [columns] = await pool.query('SHOW COLUMNS FROM LOCAL_SYNC_LOGS');
   assert.ok(columns.every(/* Check the remaining ledger columns for removed payload and error fields. */ column => !['payload', 'error_message'].includes(column.Field)));
   const [[row]] = await pool.query(`
@@ -314,7 +332,7 @@ test('an existing schema keeps revoked responders, admin grants and saved policy
   await pool.query("DELETE FROM ADMIN_PERMISSIONS WHERE code IN ('INCIDENT_RECORDS_VIEW', 'TERMINAL_VIEW')");
   await pool.query('UPDATE SERVER_POLICY SET revision = 4 WHERE policy_id = 1');
   await pool.query('DROP TABLE STAFF_ANALYTICS_PERMISSIONS');
-  assert.equal(await runMigrations(pool), 26);
+  assert.equal(await runMigrations(pool), 27);
   const [[terminal]] = await pool.query("SELECT code FROM ADMIN_PERMISSIONS WHERE code = 'TERMINAL_VIEW'");
   assert.equal(terminal.code, 'TERMINAL_VIEW');
   const [[staffSettings]] = await pool.query('SELECT COUNT(*) AS total FROM STAFF_ANALYTICS_PERMISSIONS');
@@ -363,7 +381,7 @@ test('legacy tables and columns are rebuilt additively and the responder backfil
   await pool.query(`INSERT INTO PRESCRIPTION_ITEMS
     (prescription_id, outside_name, dosage, frequency, duration_days, quantity_dispensed)
     VALUES (1, 'fixture', 'fixture', 'fixture', 1, 4)`);
-  assert.equal(await runMigrations(pool), 26);
+  assert.equal(await runMigrations(pool), 27);
   const [[legacyDevice]] = await pool.query("SELECT installation_id, sos_mode FROM DEVICE_TOKENS WHERE fcm_token = 'legacy-token'");
   assert.deepEqual(legacyDevice, { installation_id: null, sos_mode: 'on_duty' });
   const [dayIndex] = await pool.query("SHOW INDEX FROM APPOINTMENTS WHERE Key_name = 'idx_app_status_datetime'");
@@ -409,7 +427,7 @@ test('an interrupted responder schema change resumes with its original backfill 
   assert.equal(await responderFlag(pool), 0);
   const [[{ applied_at }]] = await pool.query('SELECT applied_at FROM SCHEMA_MIGRATIONS WHERE version = 3');
   assert.equal(applied_at, null);
-  assert.equal(await runMigrations(pool), 24);
+  assert.equal(await runMigrations(pool), 25);
   assert.equal(await responderFlag(pool), 1);
 });
 
@@ -427,7 +445,7 @@ test('migration 014 adds the SOS scheduler without replaying existing alerts', {
     DROP INDEX uq_sos_request, DROP INDEX idx_sos_dispatch,
     DROP COLUMN client_sos_id, DROP COLUMN request_hash, DROP COLUMN dispatch_after`);
   await pool.query("INSERT INTO EMERGENCY_ALERTS (user_id, location) VALUES (5, ST_SRID(POINT(120, 16), 4326))");
-  assert.equal(await runMigrations(pool), 26);
+  assert.equal(await runMigrations(pool), 27);
   const [[alert]] = await pool.query('SELECT client_sos_id, request_hash, dispatch_after FROM EMERGENCY_ALERTS');
   assert.deepEqual(alert, { client_sos_id: null, request_hash: null, dispatch_after: null });
   assert.equal(await runMigrations(pool), 0);

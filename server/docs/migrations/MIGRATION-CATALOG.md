@@ -20,4 +20,7 @@ Follow the [migration rollout and recovery guide](MIGRATION-PLAN.md) before appl
 - Migration 023 adds a private receipt table for Database Studio CSV account imports. Receipts store the importing actor, signed batch identifier and account count. Apply it before deploying the updated desktop import workflow.
 - Migration 024 widens the receipt account count for larger CSV imports. Existing receipts carry forward.
 - Migration 025 adds CSV filenames and undo status to import receipts. Earlier batches remain available in history by batch ID and date. Apply it before enabling the updated Database Studio import history.
-- Migration 026 adds the staff assignment source, tracks new response staff that require appointments during staged rollout, and updates the `RESPONDERS_MANAGE` description. [Staff account workflow](../workflows/RESPONDER-QUALIFICATIONS.md#new-staff-accounts)
+- Migration 026 adds the staff assignment source, tracks new response staff that require appointments during staged rollout, and updates the `RESPONDERS_MANAGE` description. [Staff account workflow](../workflows/RESPONDER-QUALIFICATIONS.md#staff-account-assignment)
+- Migration 027 creates `FORMULARY_INGREDIENTS` and copies distinct generic names from non-archived formulary medicines. Deploy the migrated API before the desktop update. Staff with formulary write access can add generic ingredients through Formulary Master.
+
+If a database used versions 023 and 024 for staff responder assignment and formulary ingredients, `npm run migrate` moves those ledger entries to 026 and 027 before applying the pending account import migrations. Completed entries keep their timestamps and data.

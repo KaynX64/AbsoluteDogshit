@@ -14,6 +14,7 @@ import { subscribeToDesktopEvents, useDesktopSocket } from '../../platform/realt
 import { API_BASE_URL } from '../../config/api';
 import { T, btnPrimary, btnGhost, btnSubtle } from '../../theme';
 import Icon from '../../shared/ui/Icon';
+import IncidentExportDialog, { type IncidentExportMode } from './IncidentExportDialog';
 
 export interface IncidentRecord {
   reportId: number;
@@ -51,6 +52,7 @@ export default function IncidentRecords() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [exportMode, setExportMode] = useState<IncidentExportMode | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<IncidentRecord | null>(null);
 
   // PDF Preview & Print states
@@ -261,6 +263,10 @@ export default function IncidentRecords() {
 
   return (
     <div className="admin-bounded-view incident-records" style={{ background: T.sage50 }}>
+      {exportMode && <IncidentExportDialog key={exportMode} exportMode={exportMode} onDismiss={() => setExportMode(null)} onDownloaded={() => {
+        setExportMode(null);
+        notify(exportMode === 'pdfs' ? 'Incident PDF bundle download requested.' : 'Incident records download requested.');
+      }} />}
       {!selectedRecord && notice}
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <div
@@ -272,6 +278,7 @@ export default function IncidentRecords() {
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 16,
+          flexWrap: 'wrap',
         }}
       >
         <div>
@@ -300,7 +307,34 @@ export default function IncidentRecords() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setExportMode('spreadsheet')}
+            style={{ ...btnSubtle, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: 12.5 }}
+          >
+            <Icon name="download" size={16} />
+            <span>Export spreadsheets</span>
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setExportMode('pdfs')}
+            style={{ ...btnSubtle, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: 12.5 }}
+          >
+            <Icon name="picture_as_pdf" size={16} />
+            <span>Download PDFs</span>
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setExportMode('all')}
+            style={{ ...btnPrimary, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: 12.5 }}
+          >
+            <Icon name="download" size={16} />
+            <span>Export All</span>
+          </button>
           <button
             type="button"
             onClick={() => fetchRecords(search)}

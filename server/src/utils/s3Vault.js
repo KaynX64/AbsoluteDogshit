@@ -84,12 +84,16 @@ export async function getFromS3(key) {
 /**
  * Reads an S3 object into a Buffer (for small PDFs where streaming isn't worth it).
  */
-export async function getBufferFromS3(key) {
+export async function getBufferFromS3(key, abortSignal) {
   const response = await s3.send(
-    new GetObjectCommand({ Bucket: BUCKET_NAME, Key: key })
+    new GetObjectCommand({ Bucket: BUCKET_NAME, Key: key }),
+    { abortSignal },
   );
   const chunks = [];
-  for await (const chunk of response.Body) chunks.push(chunk);
+  for await (const chunk of response.Body) {
+    abortSignal?.throwIfAborted();
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks);
 }
 

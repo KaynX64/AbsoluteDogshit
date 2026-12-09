@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { T, inputStyle, btnPrimary, btnGhost } from '../../theme';
 import { API_BASE_URL } from '../../config/api';
 import Icon from '../../shared/ui/Icon';
+import AccountResponderCard, { isClinicStaffRole } from './AccountResponderCard';
 
 interface CreateUserModalProps {
   isOpen: boolean;
@@ -170,7 +171,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
 
   const isAdminRole = roleCode === 'ADMIN';
   const isEmergencyResponder = roleCode === 'EMERGENCY_RESPONDER';
-  const isClinicStaff = ['DOCTOR', 'DENTIST', 'NURSE'].includes(roleCode);
+  const isClinicStaff = isClinicStaffRole(roleCode);
   const canManageResponders = callerIsSuper === true || callerPermCodes.includes('RESPONDERS_MANAGE');
   const showCampusProfile = ['STUDENT', 'FACULTY', 'NON_TEACHING'].includes(roleCode);
   const grantableCodes = permCatalog.filter((p) => p.code !== 'SUPER_ADMIN');
@@ -557,24 +558,16 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
           )}
 
           {(isClinicStaff || isEmergencyResponder) && (
-            <div className="admin-responder-card">
-              {isEmergencyResponder ? <strong>Qualified Responder</strong> : (
-                <button type="button" role="switch" aria-checked={qualifiedResponder && canManageResponders}
-                  aria-describedby="create-user-responder-help" disabled={!canManageResponders || isSaving}
-                  className="admin-responder-card__switch" onClick={() => setQualifiedResponder((enabled) => !enabled)}>
-                  Qualified Responder
-                  <span className="admin-responder-card__indicator" aria-hidden="true">
-                    <span className="admin-qualified-switch" />
-                    <span>{qualifiedResponder && canManageResponders ? 'On' : 'Off'}</span>
-                  </span>
-                </button>
-              )}
-              <p id="create-user-responder-help">
-                {isEmergencyResponder ? 'Qualified Responder status is assigned automatically with this role.'
-                  : canManageResponders ? 'Assign staff SOS access when creating this account.'
-                  : 'Requires the Manage qualified responders permission.'}
-              </p>
-            </div>
+            <AccountResponderCard
+              help={isEmergencyResponder ? 'Qualified Responder status is assigned automatically with this role.'
+                : canManageResponders ? 'Assign staff SOS access when creating this account.'
+                : 'Requires the Manage qualified responders permission.'}
+              toggle={isClinicStaff ? {
+                checked: qualifiedResponder && canManageResponders,
+                disabled: !canManageResponders || isSaving,
+                onChange: () => setQualifiedResponder((enabled) => !enabled),
+              } : undefined}
+            />
           )}
 
           {/* ── Admin archetype & permissions ──────────────── */}

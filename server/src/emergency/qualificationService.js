@@ -28,8 +28,8 @@ export async function notice(db, userId, key, message, appointmentId = null) {
     return result.affectedRows > 0;
 }
 
-// Record a staff assignment made during account creation, with its own source and audit event.
-export async function assignNewStaffResponder(db, { userId, actorId, role, active }) {
+// Record a staff assignment from user management without a clinic assessment.
+export async function assignStaffResponder(db, { userId, actorId, role, active, atCreation = false }) {
     const [record] = await db.query(`INSERT INTO RESPONDER_APPLICATIONS
         (user_id, source, status, requested_level, form)
         VALUES (?, 'staff_assignment', 'approved', 'staff', JSON_OBJECT())`, [userId]);
@@ -38,20 +38,34 @@ export async function assignNewStaffResponder(db, { userId, actorId, role, activ
         (user_id, application_id, level, status, approved_by, starts_at, expires_at, ended_at, end_reason)
         VALUES (?, ?, 'staff', ?, ?, UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 YEAR),
                 IF(?, NULL, UTC_TIMESTAMP(3)), ?)`, [
-        userId, record.insertId, status, actorId, active, active ? null : 'Account created inactive.',
+        userId, record.insertId, status, actorId, active, active ? null : 'Account inactive at assignment.',
     ]);
     if (active) {
         await db.query(`UPDATE USERS SET is_qualified_responder=1,qualified_responder_since=UTC_TIMESTAMP(3),
-            qualified_responder_note='Assigned at account creation' WHERE user_id=?`, [userId]);
+            qualified_responder_note=? WHERE user_id=?`, [atCreation ? 'Assigned at account creation' : 'Assigned in Edit Account', userId]);
     }
-    await event(db, record.insertId, actorId, 'STAFF_ASSIGNED_AT_CREATION', { appointmentId: appointment.insertId, role, status });
+    await event(db, record.insertId, actorId, atCreation ? 'STAFF_ASSIGNED_AT_CREATION' : 'STAFF_ASSIGNED_IN_ACCOUNT_EDIT',
+        { appointmentId: appointment.insertId, role, status });
 }
+
+export async function lockQualificationRoster(db) {
+    await db.query('SELECT settings_id FROM RESPONDER_QUALIFICATION_SETTINGS WHERE settings_id=1 FOR UPDATE');
+}
+
+export async function recordAppointmentEnd(db, row, actorId, status, reason) {
+    const id = row.appointment_id;
+    await db.query('UPDATE RESPONDER_APPOINTMENTS SET status=?,ended_at=UTC_TIMESTAMP(3),end_reason=? WHERE appointment_id=?', [status, reason, id]);
+    await db.query('UPDATE USERS SET is_qualified_responder=0,qualified_responder_note=NULL WHERE user_id=?', [row.user_id]);
+    await event(db, row.application_id, actorId, status.toUpperCase(), { reason, appointmentId: Number(id) });
+    await notice(db, row.user_id, `appointment:${id}:${status}`, `Your campus responder appointment was ${status}. ${reason.slice(0, 350)}`, id);
+}
+
 export async function qualificationTransaction(userId, work) {
     const db = await pool.getConnection();
     try {
         await db.beginTransaction();
         // Includes reviewer removal and rollout: no approval may race revocation.
-        await db.query('SELECT settings_id FROM RESPONDER_QUALIFICATION_SETTINGS WHERE settings_id=1 FOR UPDATE');
+        await lockQualificationRoster(db);
         const actor = await qualificationActor(userId, db);
         const result = await work(db, actor);
         await db.commit();
@@ -247,10 +261,7 @@ export async function endAppointment(actorId, id, body) {
             throw fail('Appointment not found.', 404);
         if (!['active', 'suspended'].includes(row.status))
             throw fail('This appointment has already ended.', 409);
-        await db.query('UPDATE RESPONDER_APPOINTMENTS SET status=?,ended_at=UTC_TIMESTAMP(3),end_reason=? WHERE appointment_id=?', [body.status, reason, id]);
-        await db.query('UPDATE USERS SET is_qualified_responder=0,qualified_responder_note=NULL WHERE user_id=?', [row.user_id]);
-        await event(db, row.application_id, actor.userId, body.status.toUpperCase(), { reason, appointmentId: Number(id) });
-        await notice(db, row.user_id, `appointment:${id}:${body.status}`, `Your campus responder appointment was ${body.status}. ${reason.slice(0, 350)}`, id);
+        await recordAppointmentEnd(db, row, actor.userId, body.status, reason);
         return { userId: Number(row.user_id) };
     });
 }

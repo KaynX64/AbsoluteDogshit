@@ -3,50 +3,61 @@
 import { inTransaction } from '../db/transaction.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { fail } from '../utils/httpError.js';
+import { duplicateMedicineMessage, findFormularyMatches, findIngredientMatches, selectIngredientMessage } from './formularyIdentity.js';
 
-const normalize = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
+export function createIngredient({ name, reviewedIngredients, userId, ipAddress }) {
+  return inTransaction(async connection => {
+    const [rows] = await connection.query('SELECT name FROM FORMULARY_INGREDIENTS ORDER BY name');
+    const { existingIngredient, similarIngredients } = findIngredientMatches(name, rows.map(row => row.name));
+    if (existingIngredient) return { ingredientName: existingIngredient, created: false };
 
-// A single adjacent letter swap inside a brand word is eligible only when all
-// other identity fields agree. Product suffixes and numbers have to match.
-function hasTransposedBrandLetters(name, candidate) {
-  if (name.length !== candidate.length) return false;
-  const firstDifference = [...name.matchAll(/[a-z]{5,}/g)].find(({ 0: word, index }) =>
-    candidate.slice(index, index + word.length) !== word);
-  if (!firstDifference) return false;
+    const reviewed = new Set(reviewedIngredients);
+    if (similarIngredients.some(ingredient => !reviewed.has(ingredient))) return { similarIngredients };
 
-  const { 0: word, index: start } = firstDifference;
-  const offset = [...word].findIndex((letter, index) => letter !== candidate[start + index]);
-  const index = start + offset;
-  return offset < word.length - 1 &&
-    name.slice(0, index) + name[index + 1] + name[index] + name.slice(index + 2) === candidate;
+    let result;
+    try {
+      [result] = await connection.query('INSERT INTO FORMULARY_INGREDIENTS (name) VALUES (?)', [name]);
+    } catch (error) {
+      if (error.code !== 'ER_DUP_ENTRY') throw error;
+      const [[existing]] = await connection.query('SELECT name FROM FORMULARY_INGREDIENTS WHERE name = ? FOR SHARE', [name]);
+      if (!existing) throw error;
+      return { ingredientName: existing.name, created: false };
+    }
+
+    await logAudit(connection, {
+      userId,
+      action: 'CREATE',
+      table: 'FORMULARY_INGREDIENTS',
+      recordId: result.insertId,
+      oldValue: null,
+      newValue: { name },
+      ipAddress,
+    });
+    return { ingredientName: name, created: true };
+  }, { sessionLock: 'valetudo-formulary' });
 }
 
-// Reject a matching active catalog entry or create one with an audit record.
-export function createMedicine({ name, generic_name, form, strength, unit, reorder_level, userId, ipAddress }) {
+// Create a medicine catalog entry and its audit record.
+export function createMedicine({ name, generic_name, form, strength, unit, reorder_level, reviewedMedicineIds, userId, ipAddress }) {
+  // Hold the registration lock through commit so a concurrent request sees the new entry.
   return inTransaction(async connection => {
-    // Under REPEATABLE READ this primary-key scan also locks the gaps, so
-    // concurrent requests cannot both commit after seeing no match.
-    const [activeMedicines] = await connection.query(
-      `SELECT name, generic_name, form, unit
-       FROM MEDICINES FORCE INDEX (PRIMARY) WHERE is_active = TRUE AND deleted_at IS NULL FOR UPDATE`
-    );
-    const normalizedName = normalize(name);
-    const duplicate = activeMedicines.some(medicine =>
-      normalize(medicine.generic_name) === normalize(generic_name) &&
-      normalize(medicine.form) === normalize(form) &&
-      normalize(medicine.unit) === normalize(unit) &&
-      (normalize(medicine.name) === normalizedName ||
-        hasTransposedBrandLetters(normalizedName, normalize(medicine.name)))
-    );
+    const [[ingredient]] = await connection.query('SELECT name FROM FORMULARY_INGREDIENTS WHERE name = ? FOR SHARE', [generic_name]);
+    if (!ingredient) throw fail(selectIngredientMessage);
 
-    if (duplicate) {
-      throw fail('This medicine is already in the formulary.', 409);
+    const [medicines] = await connection.query(
+      'SELECT medicine_id, name, generic_name, form, strength FROM MEDICINES WHERE deleted_at IS NULL ORDER BY name, medicine_id',
+    );
+    const { exactDuplicate, possibleDuplicates } = findFormularyMatches({ name, generic_name: ingredient.name, form, strength }, medicines);
+    if (exactDuplicate) throw fail(duplicateMedicineMessage, 409);
+    const reviewedIds = new Set(reviewedMedicineIds);
+    if (possibleDuplicates.some(medicine => !reviewedIds.has(medicine.medicine_id))) {
+      return { possibleDuplicates };
     }
 
     const [result] = await connection.query(
       `INSERT INTO MEDICINES (name, generic_name, form, strength, unit, reorder_level)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [name, generic_name, form, strength, unit, reorder_level]
+      [name, ingredient.name, form, strength, unit || 'pcs', reorder_level]
     );
 
     const medicineId = result.insertId;
@@ -57,11 +68,11 @@ export function createMedicine({ name, generic_name, form, strength, unit, reord
       table: 'MEDICINES',
       recordId: medicineId,
       oldValue: null,
-      newValue: { name, generic_name, form, strength, reorder_level },
+      newValue: { name, generic_name: ingredient.name, form, strength, reorder_level },
       ipAddress,
     });
-    return medicineId;
-  }, { repeatableRead: true, retries: 2 });
+    return { medicineId, ingredientName: ingredient.name };
+  }, { sessionLock: 'valetudo-formulary' });
 }
 
 // Archive an existing medicine and record the change.

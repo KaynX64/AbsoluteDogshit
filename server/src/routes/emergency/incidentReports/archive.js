@@ -5,12 +5,13 @@ import { authenticateToken } from '../../../auth/middleware.js';
 import { requireIncidentRecordsView } from '../../../emergency/incidentRecordAccess.js';
 import { decrypt } from '../../../utils/cryptoVault.js';
 import { logPhiAccess } from '../../../utils/phiLogger.js';
-import { generateAndStoreIncidentReportPDF } from '../../../documents/documentService.js';
-import { getBufferFromS3 } from '../../../utils/s3Vault.js';
+import { readIncidentReportPdf } from '../../../emergency/incidentReportPdf.js';
 import { roleLabelFor } from '../../../emergency/responderAccess.js';
+import { registerIncidentExportRoutes } from './exports.js';
 
 // Mount the protected incident archive and report PDF download.
 export function registerIncidentArchiveRoutes(router) {
+  registerIncidentExportRoutes(router);
   // ===========================================================================
   // 3d. GET /api/emergency/incident-reports
   // Returns documented incident reports for administrators with archive access.
@@ -140,18 +141,13 @@ export async function serveIncidentReportPdf(req, res) {
       if (rows.length === 0) return res.status(404).json({ error: 'Incident report not found.' });
       const report = rows[0];
 
-      let key = report.pdf_s3_key;
-      if (!key) {
-        key = await generateAndStoreIncidentReportPDF(reportId);
-        if (!key) {
-          return res.status(503).json({
-            error: 'Document is being generated. Please try again shortly.',
-            retryAfterSeconds: 5,
-          });
-        }
+      const buffer = await readIncidentReportPdf(report);
+      if (!buffer) {
+        return res.status(503).json({
+          error: 'Document is being generated. Please try again shortly.',
+          retryAfterSeconds: 5,
+        });
       }
-
-      const buffer = await getBufferFromS3(key);
 
       logPhiAccess({
         viewerUserId: req.user.user_id,

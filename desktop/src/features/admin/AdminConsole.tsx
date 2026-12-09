@@ -17,6 +17,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import AnalyticsDashboard from '../analytics/AnalyticsDashboard';
 import IncidentRecords from '../emergency/IncidentRecords';
 import CreateUserModal from './CreateUserModal';
+import AccountResponderCard, { isClinicStaffRole } from './AccountResponderCard';
 import { T, inputStyle, btnPrimary, btnGhost } from '../../theme';
 import { getTextColorOn } from '../../theme/presets';
 import { API_BASE_URL } from '../../config/api';
@@ -123,6 +124,7 @@ export default function AdminConsole({
   const [archiveDateRange, setArchiveDateRange] = useState<ArchiveDateRange>({ from: '', to: '' });
   const [archiveSort, setArchiveSort] = useState<ArchiveSort>('id_asc');
   const [editingUser, setEditingUser] = useState<any | null>(null);
+  const [editResponderChoice, setEditResponderChoice] = useState<boolean | null>(null);
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
   const [isSavingUser, setIsSavingUser] = useState(false);
   const [resettingPassword, setResettingPassword] = useState(false);
@@ -295,6 +297,13 @@ export default function AdminConsole({
   const editingAdminTarget = Boolean(editingUser && editingUser.role === 'ADMIN');
   const editingProtectedAdmin = viewingAsLimited && editingAdminTarget && !editingSelf;
   const editingSelfAdminLocked = viewingAsLimited && editingAdminTarget && editingSelf;
+  const canEditStaffResponder = can('USERS_MANAGE') && can('RESPONDERS_MANAGE');
+  const editingClinicStaff = isClinicStaffRole(editingUser?.role);
+  const editingEmergencyResponder = editingUser?.role === 'EMERGENCY_RESPONDER';
+  const hasStaffQualification = Boolean(editingUser &&
+    (isClinicStaffRole(editingUser.originalRole) || editingUser.originalRole === 'EMERGENCY_RESPONDER') &&
+    (editingUser.sos_via_role || (editingUser.is_qualified_responder && editingUser.responder_appointment_level !== 'community')));
+  const staffResponderChecked = editResponderChoice ?? hasStaffQualification;
 
   /* Advanced editor: live BMI preview (the server-side generated column
      remains authoritative — this mirrors ROUND(weight / POW(height/100, 2), 2)). */
@@ -551,6 +560,7 @@ export default function AdminConsole({
   const handleOpenEditModal = (u: any) => {
     setEditingUser({
       ...u,
+      originalRole: u.role,
       student_no: u.student_no || '',
       course: u.course || '',
       year_level: u.year_level || 1,
@@ -568,6 +578,7 @@ export default function AdminConsole({
       qualified_responder_note: (u.qualified_responder_note || ''),
       sos_via_role: u.sos_via_role === true || u.sos_via_role === 1,
     });
+    setEditResponderChoice(null);
     setAdminPasswordInput('');
     setShowAdminPassword(false);
     setAdminPasswordCapsLock(false);
@@ -741,6 +752,7 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
           specialty: editingUser.specialty,
           department: editingUser.department,
           position: editingUser.position,
+          ...(editingClinicStaff && editResponderChoice !== null ? { is_qualified_responder: editResponderChoice } : {}),
           ...(healthPayload ? { health_profile: healthPayload } : {}),
         }),
       });
@@ -1648,14 +1660,18 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14, marginBottom: 20 }}>
                     <div>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: T.textSub, display: 'block', marginBottom: 6 }}>
+                      <label htmlFor="admin-edit-role" style={{ fontSize: 12, fontWeight: 700, color: T.textSub, display: 'block', marginBottom: 6 }}>
                         Assigned RBAC role
                       </label>
                       <select
+                        id="admin-edit-role"
                         style={inputStyle}
                         value={editingUser.role}
                         disabled={editingProtectedAdmin || editingSelfAdminLocked}
-                        onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value })}
+                        onChange={(e) => {
+                          setEditingUser({ ...editingUser, role: e.target.value });
+                          setEditResponderChoice(null);
+                        }}
                       >
                         <option value="STUDENT">STUDENT</option>
                         <option value="FACULTY">FACULTY</option>
@@ -1663,7 +1679,9 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
                         <option value="DOCTOR">DOCTOR</option>
                         <option value="DENTIST">DENTIST</option>
                         <option value="NURSE">NURSE</option>
-                        <option value="EMERGENCY_RESPONDER">EMERGENCY_RESPONDER</option>
+                        <option value="EMERGENCY_RESPONDER" disabled={!canEditStaffResponder && editingUser.originalRole !== 'EMERGENCY_RESPONDER'}>
+                          EMERGENCY_RESPONDER{!canEditStaffResponder && editingUser.originalRole !== 'EMERGENCY_RESPONDER' ? ' (Manage qualified responders required)' : ''}
+                        </option>
                         <option value="ADMIN" disabled={viewingAsLimited}>ADMIN</option>
                       </select>
                       {viewingAsLimited && editingUser.role !== 'ADMIN' && (
@@ -1974,10 +1992,26 @@ const fetchUserVaccinesForAdmin = async (userId: number) => {
                     </div>
                   )}
 
-                  <div className="admin-responder-card" style={{marginTop:24,marginBottom:20,padding:16,color:T.text,background:T.warningSoft,borderRadius:12}}>
-                    <strong>Qualified Responder · {editingUser.is_qualified_responder ? 'Approved' : 'Not active'}</strong>
-                    <p>Applications, assessment evidence, appointments and revocation are managed in Responder qualifications.</p>
-                  </div>
+                  {editingClinicStaff ? (
+                    <AccountResponderCard
+                      help={!canEditStaffResponder ? 'Requires the Manage qualified responders permission.'
+                        : staffResponderChecked && editingUser.is_qualified_responder && editingUser.responder_appointment_level === 'community'
+                          ? 'Saving replaces community responder access with staff SOS access.'
+                          : 'Turn staff SOS access on or off, then save your changes.'}
+                      toggle={{
+                        checked: staffResponderChecked,
+                        disabled: !canEditStaffResponder || isSavingUser || resettingPassword,
+                        onChange: () => setEditResponderChoice(staffResponderChecked === hasStaffQualification ? !hasStaffQualification : null),
+                      }}
+                    />
+                  ) : (
+                    <AccountResponderCard
+                      status={(editingEmergencyResponder ? hasStaffQualification : editingUser.is_qualified_responder) ? 'Active' : undefined}
+                      help={editingEmergencyResponder && canEditStaffResponder && (editingUser.originalRole !== 'EMERGENCY_RESPONDER' || editingUser.responder_appointment_level !== 'staff' || editingUser.responder_assignment_pending_activation)
+                        ? 'Saving this role assigns staff SOS access automatically for active accounts.'
+                        : 'View applications and appointment history in Responder qualifications.'}
+                    />
+                  )}
 
                   {/* ── ADVANCED: Health record — every HEALTH_PROFILES column ── */}
                   {editMode === 'advanced' && (

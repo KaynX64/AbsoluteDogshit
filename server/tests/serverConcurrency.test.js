@@ -14,6 +14,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Server as SocketServer } from 'socket.io';
 import { drainServer } from '../src/bootstrap/shutdown.js';
+import formularyIngredients from '../src/db/migrations/027-formulary-ingredients.js';
 
 const port = Number(process.env.VALETUDO_MIGRATION_TEST_PORT);
 const skip = !port && 'Set VALETUDO_MIGRATION_TEST_PORT to test against disposable MySQL';
@@ -1287,10 +1288,8 @@ test('a Super Admin can grant and revoke incident archive access while responder
   assert.equal(create.status, 201, created.error);
   const reviewer = { userId: created.userId, roles: ['ADMIN'] };
   const paths = ['/emergency/incident-reports', '/emergency/incident-reports/1/pdf', '/documents/incident-reports/1/pdf'];
-  for (const path of paths) assert.equal((await request(path, reviewer)).status,403,'Archive grants alone do not qualify an operational responder');
-  await db.query("INSERT INTO USER_ROLES (user_id,role_id) SELECT ?,role_id FROM ROLES WHERE code='NURSE'",[created.userId]);
-  const [qualification] = await db.query("INSERT INTO RESPONDER_APPLICATIONS (user_id,status,requested_level,form) VALUES (?,'approved','staff',JSON_OBJECT('synthetic',TRUE))",[created.userId]);
-  await db.query("INSERT INTO RESPONDER_APPOINTMENTS (user_id,application_id,level,approved_by,starts_at,expires_at) VALUES (?,?,'staff',2,UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 YEAR))",[created.userId,qualification.insertId]);
+  const pending = await request('/emergency/incident-reports/pending', reviewer);
+  assert.equal(pending.status, 403, 'Operational reports still require responder access');
   for (const path of paths) {
     const response = await request(path, reviewer);
     assert.equal(response.status, 200, path);
@@ -1307,9 +1306,9 @@ test('a Super Admin can grant and revoke incident archive access while responder
     assert.equal(response.status, 403, path);
     assert.equal((await response.json()).requiredPermission, 'INCIDENT_RECORDS_VIEW');
   }
-  const legacyAdmin = await request('/emergency/incident-reports', superAdmin);
-  assert.equal(legacyAdmin.status, 403);
-  await legacyAdmin.json();
+  const adminArchive = await request('/emergency/incident-reports', superAdmin);
+  assert.equal(adminArchive.status, 200);
+  assert.equal((await adminArchive.json())[0].reportId, 1);
   const patientPdf = await request('/documents/incident-reports/1/pdf', { userId: 5, roles: ['STUDENT'] });
   assert.equal(patientPdf.status, 200);
   assert.equal(await patientPdf.text(), '%PDF fixture');
@@ -1482,9 +1481,148 @@ test('PDF recovery skips another process holding the database lock and then resu
 });
 
 
+test('formulary staff can add ingredients after reviewing similar names', { skip }, async t => {
+  const db = await fixture(t);
+  await formularyIngredients.schema(db);
+  await db.query("INSERT INTO FORMULARY_INGREDIENTS (name) VALUES ('Synthetic compound A')");
+  const { request } = await mountedApi(t);
+  const nurse = { userId: 3, roles: ['NURSE'] };
+  const register = (name, reviewed_ingredients = [], user = nurse) => request('/inventory/ingredients', {
+    ...user, method: 'POST', json: { name, reviewed_ingredients },
+  });
+
+  assert.equal((await register('Independent ingredient', [], { userId: 5, roles: ['STUDENT'] })).status, 403);
+  assert.equal((await register('  ')).status, 400);
+  const unreviewed = await register('Synthetic compound B');
+  assert.equal(unreviewed.status, 409);
+  assert.deepEqual((await unreviewed.json()).similarIngredients, ['Synthetic compound A']);
+  const twoTypos = await register('Synthetiq compound B');
+  assert.equal(twoTypos.status, 409);
+  assert.deepEqual((await twoTypos.json()).similarIngredients, ['Synthetic compound A']);
+  assert.equal((await register('Synthetic compound B', ['Synthetic compound A'])).status, 201);
+
+  const attempts = await Promise.all([register('Independent ingredient'), register(' Independent   ingredient ')]);
+  assert.deepEqual(attempts.map(attempt => attempt.status).sort(), [200, 201]);
+  for (const attempt of attempts) assert.equal((await attempt.json()).ingredientName, 'Independent ingredient');
+  const existing = await register(' independent INGREDIENT ');
+  assert.equal(existing.status, 200);
+  assert.equal((await existing.json()).ingredientName, 'Independent ingredient');
+
+  const response = await request('/inventory/ingredients', nurse);
+  assert.deepEqual(await response.json(), ['Independent ingredient', 'Synthetic compound A', 'Synthetic compound B']);
+  const [[audit]] = await db.query("SELECT COUNT(*) AS n FROM AUDIT_LOGS WHERE table_affected = 'FORMULARY_INGREDIENTS'");
+  assert.equal(audit.n, 2);
+
+  const medicine = await request('/inventory/medicines', {
+    ...nurse, method: 'POST',
+    json: { name: 'Fixture brand', generic_name: 'Independent ingredient', form: 'Tablet', strength: '10 mg' },
+  });
+  assert.equal(medicine.status, 201);
+});
+
+test('formulary only accepts listed ingredients and uses their stored spelling', { skip }, async t => {
+  const db = await fixture(t);
+  const { request, emit } = await mountedApi(t);
+  await db.query(`INSERT INTO MEDICINES (name, generic_name, form, strength, unit)
+    VALUES ('Training Aspirin', 'Aspirin', 'Tablet', '325 mg', 'pcs')`);
+  await formularyIngredients.schema(db);
+  await formularyIngredients.data(db);
+
+  const nurse = { userId: 3, roles: ['NURSE'] };
+  const choices = await request('/inventory/ingredients', nurse);
+  assert.equal(choices.status, 200);
+  assert.deepEqual(await choices.json(), ['Aspirin']);
+
+  const medicine = { name: 'Training Aspirin', generic_name: 'Aspirinn', form: 'Tablet', strength: '500mg' };
+  const register = generic_name => request('/inventory/medicines', {
+    ...nurse, method: 'POST', json: { ...medicine, generic_name },
+  });
+  const rejected = await register('Aspirinn');
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error, /choose a generic active ingredient/i);
+  assert.equal(emit.mock.calls.filter(call => call.arguments[0] === 'inventory:updated').length, 0);
+
+  const created = await register(' ASPIRIN ');
+  assert.equal(created.status, 201);
+  const { medicineId } = await created.json();
+  const [[saved]] = await db.query('SELECT generic_name FROM MEDICINES WHERE medicine_id = ?', [medicineId]);
+  assert.equal(saved.generic_name, 'Aspirin');
+});
+
+test('formulary blocks duplicate registrations, including concurrent submissions', { skip }, async t => {
+  const db = await fixture(t);
+  await formularyIngredients.schema(db);
+  await db.query("INSERT INTO FORMULARY_INGREDIENTS (name) VALUES ('Fixture'), ('Fixture alternate spelling')");
+  const { request, emit } = await mountedApi(t);
+  const nurse = { userId: 3, roles: ['NURSE'] };
+  const medicine = { name: 'Fixture Brand', generic_name: 'Fixture', form: 'Syrup', strength: '10 mg / 5 mL' };
+  const variant = { ...medicine, name: ' fixture   BRAND ', form: 'SYRUP', strength: '10MG/5ML' };
+  const register = json => request('/inventory/medicines', { ...nurse, method: 'POST', json });
+
+  const attempts = await Promise.all([register(medicine), register(variant)]);
+  assert.deepEqual(attempts.map(response => response.status).sort(), [201, 409]);
+  const { medicineId } = await attempts.find(response => response.status === 201).json();
+  const conflict = await attempts.find(response => response.status === 409).json();
+  assert.match(conflict.error, /already exists in the formulary/);
+  assert.equal(emit.mock.calls.filter(call => call.arguments[0] === 'inventory:updated').length, 1);
+  const [[{ n }]] = await db.query("SELECT COUNT(*) AS n FROM AUDIT_LOGS WHERE table_affected = 'MEDICINES'");
+  assert.equal(n, 1);
+
+  assert.equal((await register({ ...variant, generic_name: 'Fixture alternate spelling', unit: 'bottle' })).status, 409);
+  assert.equal((await register({ ...medicine, strength: '20 mg/5 mL' })).status, 201);
+  assert.equal((await register({ ...medicine, form: 'Suspension' })).status, 201);
+  assert.equal((await register({ ...medicine, name: 'Another Fixture Brand' })).status, 201);
+
+  const archived = await request(`/inventory/medicines/${medicineId}`, { ...nurse, method: 'DELETE' });
+  assert.equal(archived.status, 200);
+  assert.equal((await register(variant)).status, 201);
+});
+
+test('formulary requires review of each current possible duplicate before saving a similar brand', { skip }, async t => {
+  const db = await fixture(t);
+  await formularyIngredients.schema(db);
+  await db.query("INSERT INTO FORMULARY_INGREDIENTS (name) VALUES ('Ascorbic acid'), ('Different ingredient')");
+  const { request, emit } = await mountedApi(t);
+  const medicine = { name: 'Training ascorbic acid', generic_name: 'Ascorbic acid', form: 'Tablet', strength: '500 mg' };
+  const register = json => request('/inventory/medicines', { userId: 3, roles: ['NURSE'], method: 'POST', json });
+
+  const original = await register(medicine);
+  assert.equal(original.status, 201);
+  const { medicineId } = await original.json();
+  for (const name of [
+    'Training ascorbic acidd', 'Training ascorbic aci', 'Training ascorbic acit',
+    'Training ascorbic apidd', 'Training ascorbic aicd',
+  ]) {
+    const response = await register({ ...medicine, name, generic_name: ' ascorbic ACID ', strength: '500MG' });
+    assert.equal(response.status, 409);
+    assert.deepEqual((await response.json()).possibleDuplicates, [{ medicine_id: medicineId, ...medicine }]);
+  }
+  const [[{ n }]] = await db.query("SELECT COUNT(*) AS n FROM AUDIT_LOGS WHERE table_affected = 'MEDICINES'");
+  assert.equal(n, 1);
+  assert.equal(emit.mock.calls.filter(call => call.arguments[0] === 'inventory:updated').length, 1);
+
+  const other = await register({ ...medicine, name: 'Training ascorbic acidx', reviewed_medicine_ids: [medicineId] });
+  assert.equal(other.status, 201);
+  const { medicineId: otherId } = await other.json();
+  const reviewedDraft = { ...medicine, name: 'Training ascorbic acidd', reviewed_medicine_ids: [medicineId] };
+  const staleReview = await register(reviewedDraft);
+  assert.equal(staleReview.status, 409);
+  assert.deepEqual((await staleReview.json()).possibleDuplicates.map(match => match.medicine_id), [medicineId, otherId]);
+  const confirmed = { ...reviewedDraft, reviewed_medicine_ids: [medicineId, otherId] };
+  assert.equal((await register(confirmed)).status, 201);
+  const duplicate = await register(confirmed);
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).error, /already exists in the formulary/);
+
+  assert.equal((await register({ ...medicine, name: 'Training ascorbic acud', generic_name: 'Different ingredient' })).status, 201);
+  assert.equal((await register({ ...medicine, name: 'Training ascorbic acidd', strength: '250 mg' })).status, 201);
+});
+
 // Verify that formulary preserves zero reorder level and rejects deductions from archived lots.
 test('formulary preserves zero reorder level and rejects deductions from archived lots', { skip }, async t => {
   const db = await fixture(t);
+  await formularyIngredients.schema(db);
+  await db.query("INSERT INTO FORMULARY_INGREDIENTS (name) VALUES ('Fixture')");
   const { request } = await mountedApi(t);
   const nurse = { userId: 3, roles: ['NURSE'] };
   const created = await request('/inventory/medicines', {

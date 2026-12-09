@@ -13,6 +13,7 @@ import { verifyResponderHistory } from './responder-history.mjs';
 import { verifyAccountLayout } from './account-layout.mjs';
 import { verifyRoundedSelects } from './rounded-selects.mjs';
 import { verifyClinicThemes } from './clinic-themes.mjs';
+import { verifyIncidentExports } from './incident-exports.mjs';
 import { readAccountImport } from '../../../server/src/admin/accounts/accountImportInput.js';
 
 // Renderer-only layout regressions: hidden Electron window, synthetic data,
@@ -23,9 +24,16 @@ await mkdir(screenshots, { recursive: true });
 const entry = join(temporary, 'main.cjs');
 await writeFile(entry, `
   const { app, BrowserWindow } = require('electron');
+  const { join } = require('node:path');
+  const { writeFileSync } = require('node:fs');
   app.whenReady().then(() => {
     const window = new BrowserWindow({ show: false, width: 1366, height: 768,
       webPreferences: { contextIsolation: true, nodeIntegration: false } });
+    window.webContents.session.on('will-download', (_event, item) => {
+      const filename = item.getFilename();
+      item.setSavePath(join(__dirname, filename));
+      item.once('done', (_event, state) => writeFileSync(join(__dirname, filename + '.state'), state));
+    });
     window.loadURL('about:blank');
   });
 `);
@@ -173,9 +181,39 @@ try {
         id, viewer_name: 'Fixture viewer', viewer_role: 'NURSE', patient_name: 'Fixture patient',
         table_affected: 'EMR_RECORDS', accessed_at: date,
       })));
-      if (path.endsWith('/admin/audit-logs')) return Response.json(many(id => ({
-        id, user: 'Fixture actor', action: 'UPDATE', target: 'Fixture target', created_at: date,
-      })));
+      if (path.endsWith('/admin/audit-logs')) return Response.json(many(id => {
+        const exportFormat = ['csv', 'zip', 'all'][id - 1];
+        return { id, user: 'Fixture actor', action: exportFormat ? 'EXPORT' : 'UPDATE',
+          target: exportFormat ? 'INCIDENT_REPORTS' : 'Fixture target', created_at: date,
+          ...(exportFormat ? { incident_export_period: '2024-02', incident_export_format: exportFormat, incident_export_count: '207' } : {}) };
+      }));
+      if (path.endsWith('/emergency/incident-reports/export/preview')) {
+        const period = searchParams.get('period');
+        (smoke.state.incidentPreviews ||= []).push(period);
+        return Response.json({ count: period === '2022' ? 0 : 207 });
+      }
+      if (path.endsWith('/emergency/incident-reports/export')) {
+        const period = searchParams.get('period');
+        const format = searchParams.get('format');
+        (smoke.state.incidentDownloads ||= []).push({ period, format });
+        if (smoke.state.incidentDownloads.length === 1) {
+          return Response.json({ error: 'Fixture export failed. Try again.' }, { status: 500 });
+        }
+        if (format === 'zip' && smoke.state.incidentDownloads.filter(entry => entry.format === format).length === 1) {
+          return Response.json({ error: 'One or more report PDFs are still being prepared. Try again shortly.' }, { status: 503 });
+        }
+        const stem = format === 'all' ? 'HealthLink-Incident-Export-All-' : format === 'zip' ? 'HealthLink-Incident-PDFs-' : 'HealthLink-Incident-Records-';
+        const isZip = format === 'all' || format === 'zip';
+        const filename = stem + period.replace('..', '-to-') + '-1.' + (isZip ? 'zip' : format);
+        return new Response('Fixture export data', { headers: {
+          'Content-Disposition': 'attachment; filename="' + filename + '"',
+          'Content-Type': isZip ? 'application/zip' : format === 'csv'
+            ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        } });
+      }
+      if (path.includes('/emergency/incident-reports/') && path.endsWith('/pdf')) {
+        return new Response('%PDF-1.4 fixture', { headers: { 'Content-Type': 'application/pdf' } });
+      }
       if (path.endsWith('/emergency/incident-reports')) return Response.json(many(id => ({
         reportId: id, alertId: id, resolvedAt: date,
         incidentDetails: id === 1 ? 'Fixture incident ' + 'long-reference'.repeat(100) : 'Fixture incident',
@@ -852,12 +890,17 @@ try {
   await checkAdminScroll('PHI access records', '.vd-subtabs');
   await run("smoke.click('SHA-256 mutation ledger', '[role=tab]')");
   await checkAdminScroll('Mutation audit records', '.vd-subtabs');
+  await run("smoke.click('EXPORT')");
+  await wait("document.querySelector('[aria-label=\"Mutation audit records\"] tbody')?.textContent.includes('2024-02 · CSV · 207 rows')");
+  await wait("document.querySelector('[aria-label=\"Mutation audit records\"] tbody')?.textContent.includes('2024-02 · ZIP · 207 PDFs')");
+  await wait("document.querySelector('[aria-label=\"Mutation audit records\"] tbody')?.textContent.includes('2024-02 · Export All · 207 reports')");
   await run("smoke.click('Incident Records', '.sb-item')");
   await checkAdminScroll('Incident report list', '.incident-records input');
   assert.equal(await run(`(() => {
     const list = document.querySelector('[aria-label="Incident report list"]');
     return list.textContent.includes('Fixture treatment') && list.scrollWidth === list.clientWidth;
   })()`), true, 'long incident text stays within the list width');
+  await verifyIncidentExports(run, wait, temporary);
   console.log('Database Studio and admin record panes scroll within the workspace.');
   console.log((process.argv.includes('--inspect') ? 'Compact clinic inspection completed. Screenshots: ' : 'Compact clinic layout checks passed. Screenshots: ') + screenshots);
   }

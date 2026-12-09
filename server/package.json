@@ -22,6 +22,7 @@
     "google-auth-library": "11.3.3",
     "ioredis": "^6.0.0",
     "jsonwebtoken": "^9.0.3",
+    "jszip": "^3.10.2",
     "multer": "^2.5.0",
     "mysql2": "^3.24.4",
     "nodemailer": "^10.3.1",

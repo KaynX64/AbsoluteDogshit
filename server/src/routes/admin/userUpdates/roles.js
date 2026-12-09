@@ -4,6 +4,8 @@ import { inTransaction } from '../../../db/transaction.js';
 import { changeAccountRole, lockAccount, readAccountRoleAccess } from '../../../admin/accounts/roleChanges.js';
 import { requirePermission } from '../../../middleware/rbac.js';
 import { logAudit } from '../../../utils/auditLogger.js';
+import { lockQualificationRoster } from '../../../emergency/qualificationService.js';
+import { updateStaffResponderAssignment } from '../../../admin/accounts/responderAssignment.js';
 
 // Mount the administrator role change endpoint.
 export function registerRoleUpdates(router, io) {
@@ -16,9 +18,13 @@ export function registerRoleUpdates(router, io) {
     try {
       // Lock the account, enforce role change rules, and write the audit entry together.
       await inTransaction(async connection => {
-        await lockAccount(connection, targetUserId);
+        await lockQualificationRoster(connection);
+        const account = await lockAccount(connection, targetUserId);
         const access = await readAccountRoleAccess(connection, targetUserId, req.user.user_id);
         await changeAccountRole(connection, { userId: targetUserId, role, access });
+        await updateStaffResponderAssignment(connection, {
+          userId: targetUserId, actorId: req.user.user_id, role, active: Boolean(account.is_active), access,
+        });
         await logAudit(connection, {
           userId: req.user.user_id,
           action: 'UPDATE',

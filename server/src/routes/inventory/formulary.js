@@ -2,25 +2,54 @@
 
 import { authenticateToken } from '../../auth/middleware.js';
 import { requireRoles } from '../../middleware/rbac.js';
-import { archiveMedicine, createMedicine } from '../../inventory/formularyMutations.js';
+import { archiveMedicine, createIngredient, createMedicine } from '../../inventory/formularyMutations.js';
+import { normalizeIngredientName } from '../../inventory/formularyIdentity.js';
 
 // Mount medicine creation and archival endpoints.
 export function registerFormularyRoutes(router, io) {
+  router.post('/ingredients', authenticateToken, requireRoles('NURSE', 'DOCTOR', 'ADMIN'), async (req, res) => {
+    const { name: rawName, reviewed_ingredients: reviewedIngredients = [] } = req.body ?? {};
+    const name = typeof rawName === 'string' ? normalizeIngredientName(rawName) : '';
+    if (!name || [...name].length > 150) {
+      return res.status(400).json({ error: 'Enter a generic ingredient name of 1 to 150 characters.' });
+    }
+    if (!Array.isArray(reviewedIngredients) || reviewedIngredients.some(value => typeof value !== 'string')) {
+      return res.status(400).json({ error: 'Reviewed ingredients must be a list of names.' });
+    }
+
+    try {
+      const { ingredientName, created, similarIngredients } = await createIngredient({
+        name, reviewedIngredients, userId: req.user.user_id, ipAddress: req.ip,
+      });
+      if (similarIngredients) {
+        return res.status(409).json({ error: 'Review the similar ingredients before adding this one.', similarIngredients });
+      }
+      return res.status(created ? 201 : 200).json({
+        ingredientName,
+        message: created ? `"${ingredientName}" added to the ingredient list.` : `"${ingredientName}" selected from the ingredient list.`,
+      });
+    } catch (error) {
+      console.error('[Formulary Ingredient Error]:', error.code ?? error.name);
+      return res.status(500).json({ error: 'Could not add the ingredient.' });
+    }
+  });
+
   // =============================================================================
   // 3. MASTER FORMULARY REGISTRATION
   // =============================================================================
 
   // Validate and create a formulary entry and publish the inventory refresh.
   router.post('/medicines', authenticateToken, requireRoles('NURSE', 'DOCTOR', 'ADMIN'), async (req, res) => {
-    const { name, generic_name, form, strength, unit, reorder_level: rawReorderLevel } = req.body ?? {};
+    const body = req.body ?? {};
+    const { unit, reorder_level: rawReorderLevel, reviewed_medicine_ids: reviewedMedicineIds = [] } = body;
+    const [name, generic_name, form, strength] = ['name', 'generic_name', 'form', 'strength']
+      .map(field => typeof body[field] === 'string' ? body[field].trim() : '');
 
-    const fields = { name, generic_name, form, strength, unit: unit || 'pcs' };
-    const fieldLengths = { name: 150, generic_name: 150, form: 50, strength: 50, unit: 20 };
-    for (const [field, value] of Object.entries(fields)) {
-      if (typeof value !== 'string' || !value.trim() || value.trim().length > fieldLengths[field]) {
-        return res.status(400).json({ error: `${field} must contain 1 to ${fieldLengths[field]} characters.` });
-      }
-      fields[field] = value.trim();
+    if (!name || !generic_name || !form || !strength) {
+      return res.status(400).json({ error: 'name, generic_name, form, and strength are required.' });
+    }
+    if (!Array.isArray(reviewedMedicineIds) || reviewedMedicineIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+      return res.status(400).json({ error: 'Reviewed medicine IDs must be positive integers.' });
     }
 
     const reorder_level = rawReorderLevel === undefined || rawReorderLevel === null || rawReorderLevel === ''
@@ -31,11 +60,16 @@ export function registerFormularyRoutes(router, io) {
     }
 
     try {
-      const medicineId = await createMedicine({ ...fields, reorder_level, userId: req.user.user_id, ipAddress: req.ip });
+      const { medicineId, ingredientName, possibleDuplicates } = await createMedicine({
+        name, generic_name, form, strength, unit, reorder_level, reviewedMedicineIds, userId: req.user.user_id, ipAddress: req.ip,
+      });
+      if (possibleDuplicates) {
+        return res.status(409).json({ error: 'Review the possible duplicates before adding this medicine.', possibleDuplicates });
+      }
 
       if (io) io.emit('inventory:updated');
       res.status(201).json({
-        message: `Medicine "${fields.name}" (${fields.generic_name}) added to hospital formulary.`,
+        message: `Medicine "${name}" (${ingredientName}) added to hospital formulary.`,
         medicineId,
       });
     } catch (error) {

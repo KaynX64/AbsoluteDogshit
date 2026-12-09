@@ -5,6 +5,7 @@
 | cryptoVault.js | `encrypt`, `decrypt`, `isEncryptedValue` (AES-256-GCM v2 envelopes with required `ENCRYPTION_SALT`) |
 | auditLogger.js | Append with `logAudit(conn, entry)` or `logAuditBatch(conn, entries)` after business writes and before commit. The caller uses an explicit transaction. |
 | phiLogger.js | `logPhiAccess({...})` → PHI_ACCESS_LOGS |
+| reportPeriod.js | Calendar day, month, year, or inclusive date range validation for analytics and incident exports. Callers interpret the resulting calendar bounds in their report context. |
 | redisClient.js | `initRedis`, `isRedisActive`, `getCache`, `setCache`, `invalidateCache` |
 | s3Vault.js | `uploadToS3`, `getFromS3`, `getBufferFromS3`, `deleteFromS3`, `ensureBucketExists` |
 | ../documents/documentService.js · ../documents/pdf/ | Document storage orchestration, shared PDF drawing helpers and document templates |

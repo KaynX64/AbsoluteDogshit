@@ -52,6 +52,10 @@ The dedicated responder console shows when each SOS was reported in Philippine t
 
 Doctor/Dentist sections use a [compact, contained layout](docs/COMPACT-CLINIC.md). See [consultation documents](docs/CONSULTATION-DOCUMENTS.md) for prescribing, read-only History, and EMR workflows.
 
+In **Nurse Console → Inventory → Formulary master**, type in **Generic active ingredient** to filter the clinic's list. Select a result with the mouse or use the arrow keys and Enter. If the ingredient is missing, choose **Add new ingredient**, enter its generic name, and review and confirm it. The console selects the saved ingredient and keeps the rest of the medicine draft. If the ingredient is already listed, choose **Use existing ingredient**. Similar spellings appear for review before a distinct ingredient is added.
+
+A registered medicine blocks new entries with the same brand, dosage form, and strength. Matching ignores capitalization, extra spaces between words, and spacing around strength units and slashes. If the generic ingredient, dosage form, and strength match and the brand spelling is similar, **Confirm Formulary Entry** shows the full draft and a red note listing the existing matches. Choose **Edit entry** or **Confirm different brand**. The review catches up to two letter edits when both names have at least eight letters, or one edit for shorter names. Swapping two adjacent letters counts as one edit. The same spelling check applies when adding generic ingredients.
+
 Choose **Sign out** in the sidebar and confirm to end your session.
 
 Super Admins can grant **Use server Terminal** when creating or editing a Limited Admin. The grant enables server events and built-in diagnostics. Restart Server is available to Super Admins.
@@ -65,6 +69,12 @@ The account editor separates the responder and immunization panels with a 20px g
 Database Studio, account lists, Privacy & audit, and Incident Records keep their controls visible at desktop window sizes. Scroll within a table, the System tables list, or the incident list to see more records. Database Studio's pagination stays below the table.
 
 Administrators can review **Incident Records** and its PDFs without a responder appointment. The list and **Incident Summary** display the saved narratives and treatment notes. Super Admins have archive access; Limited Admins need `INCIDENT_RECORDS_VIEW`. Live alerts, operational history, responder report workflows and emergency actions still require the applicable responder qualification.
+
+In **Incident Records → Export spreadsheets**, select a date, month, year, or custom range. The dialog starts on the current campus month and previews the count across the archive. Dates refer to the report's resolution time in Asia/Manila and custom ranges include both dates. Excel and CSV contain incident and SOS references, resolution time, response time, and PDF archive status. Excel includes a Summary sheet with counts and average recorded response time. Patient details stay in the individual reports. Use **Privacy & audit → SHA-256 mutation ledger → EXPORT** to review the actor, period, format, and row count.
+
+Use **Incident Records → Download PDFs** with the same period filters to download the official reports together. The ZIP contains one PDF per matching report, named by report number. If a matching PDF is unavailable, the dialog keeps the selected period so you can retry. Bulk downloads also appear in the PHI access log for each included report.
+
+Use **Incident Records → Export All** to apply one period to both features. Select **Download All as ZIP** to get `incident-records.xlsx`, `incident-records.csv`, and the `PDFs` folder for the same matching reports.
 
 Users & roles uses compact role/status dropdowns alongside the Qualified responders filter and sorting control to leave more room for accounts. Active and Archived accounts share smaller search controls and wider, horizontally scrollable table columns. Expand **About account permissions** below the active list for the permissions explanation.
 
@@ -147,8 +157,10 @@ Report tabs prepare their default lists in the background and reuse recently loa
 
 ## Responder qualifications
 
-Use the sidebar to apply or renew your own appointment. Designated clinic nurses/doctors can review applications, record campus assessments and approve other people. Administrators with RESPONDERS_MANAGE inspect the full process, nominate accounts, designate reviewers and suspend/revoke appointments. Account badges are read-only. Qualification is separate from duty mode and does not imply an external certificate. [Workflow, permissions and rollout](../server/docs/workflows/RESPONDER-QUALIFICATIONS.md).
+Use the sidebar to apply or renew your own appointment. Designated clinic nurses/doctors can review applications, record campus assessments and approve other people. Administrators with RESPONDERS_MANAGE inspect the full process, nominate accounts, designate reviewers and suspend/revoke appointments. Qualification is separate from duty mode and does not imply an external certificate. [Workflow, permissions and rollout](../server/docs/workflows/RESPONDER-QUALIFICATIONS.md).
 
 In **Users & roles → Add account**, the **Emergency Responder** role automatically receives a staff responder appointment. For **Doctor**, **Dentist** and **Nurse**, turn on **Qualified Responder** to assign one. The switch starts off. A Super Admin can delegate this ability to a Limited Admin by selecting both **Manage user accounts** and **Manage qualified responders**.
+
+**Edit Account** uses the same responder card. For Doctors, Dentists and Nurses, change the switch and save the profile to grant or end staff SOS access. Saving an eligible Emergency Responder account assigns its initial appointment automatically. Appointment and assessment history remain available in **Responder qualifications**.
 
 The application list and form scroll separately at desktop sizes, with save/review actions kept visible. Search and status filters help find loaded applications. Nominations and reviewer management open in a separate dialog. Refresh keeps the current application and unsaved text visible, including after failed requests. Each local view remembers its selection while open. Save your draft before leaving the qualifications workspace. [Layout, buffering and verification](docs/RESPONDER-QUALIFICATIONS-UI.md).

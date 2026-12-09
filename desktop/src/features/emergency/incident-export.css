@@ -1,0 +1,40 @@
+.incident-export .dialog-header h2 {
+  font-size: 1.25rem;
+}
+
+.incident-export .dialog-body,
+.incident-export label {
+  display: grid;
+}
+
+.incident-export .dialog-body {
+  gap: .75rem;
+  padding-block: .5rem 1rem;
+}
+
+.incident-export label {
+  gap: .3rem;
+  font-weight: 650;
+}
+
+.incident-export :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
+
+.incident-export__range {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .75rem;
+}
+
+.incident-export p {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: .875em;
+}
+
+.incident-export button:disabled {
+  opacity: .6;
+  cursor: default;
+}

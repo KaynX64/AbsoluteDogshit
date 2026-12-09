@@ -218,6 +218,7 @@
   --account-import-gutter: clamp(8px, 2vw, 24px);
   inset-block-start: var(--titlebar-h);
   width: min(1360px, calc(100vw - 2 * var(--account-import-gutter)));
+  max-width: calc(100% - 18px);
   max-height: calc(100dvh - var(--titlebar-h) - 2 * var(--account-import-gutter));
 }
 

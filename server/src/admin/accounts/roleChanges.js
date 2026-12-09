@@ -29,8 +29,8 @@ export async function lockAccount(connection, userId) {
 // Read the target's existing role and the caller's effective Super Admin status.
 export async function readAccountRoleAccess(connection, userId, callerId) {
   const previousRole = await getUserRoleCode(connection, userId);
-  const { isSuper } = await resolveAdminPermissions(callerId, connection);
-  return { previousRole, isSuper };
+  const { isSuper, codes } = await resolveAdminPermissions(callerId, connection);
+  return { previousRole, isSuper, canManageResponders: isSuper || codes.includes('RESPONDERS_MANAGE') };
 }
 
 // Change the account role and related grants while enforcing administrator protections.

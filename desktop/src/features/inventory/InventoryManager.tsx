@@ -3,20 +3,20 @@ import { navigateTabs } from '../../shared/ui/tabKeyboard';
 import Dialog from '../../shared/ui/Dialog';
 import InventoryAlerts from './InventoryAlerts';
 import InventoryLogs from './InventoryLogs';
+import IngredientPicker from './IngredientPicker';
 // desktop/src/features/inventory/InventoryManager.tsx
 import React, { useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { subscribeToDesktopEvents, useDesktopSocket } from '../../platform/realtime/desktopRealtime';
 import { T, btnPrimary, btnGhost, calloutDanger, calloutInfo, calloutSuccess, inputStyle } from '../../theme';
 import { API_BASE_URL } from '../../config/api';
 import Icon from '../../shared/ui/Icon';
+import {
+  duplicateMedicineMessage, findFormularyMatches, findIngredientMatches, normalizeIngredientName,
+  selectIngredientMessage, type FormularyMedicineMatch,
+} from '../../../../server/src/inventory/formularyIdentity.js';
 import './InventoryManager.css';
 
-interface MedicineMaster {
-  medicine_id: number;
-  name: string;
-  generic_name: string;
-  form: string;
-  strength: string;
+interface MedicineMaster extends FormularyMedicineMatch {
   unit?: string;
   reorder_level?: number;
   available_stock?: number;
@@ -27,13 +27,24 @@ type InvTab = 'catalog' | 'stockin' | 'adjust' | 'alerts' | 'logs' | 'addmed';
 interface ConfirmDialogState {
   title: string;
   message: string;
+  warning?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   isDestructive?: boolean;
+  onCancel?: () => void;
   onConfirm: () => Promise<boolean>;
 }
 
+interface InventoryMutationResult {
+  message?: string;
+  error?: string;
+  ingredientName?: string;
+  possibleDuplicates?: FormularyMedicineMatch[];
+  similarIngredients?: string[];
+}
+
 type InventoryNotice = { tone: 'info' | 'success' | 'error'; text: string };
-export type InventoryRead = 'batches' | 'medicines' | 'reorder-suggestions' | 'expiring-soon' | 'logs';
+export type InventoryRead = 'batches' | 'medicines' | 'ingredients' | 'reorder-suggestions' | 'expiring-soon' | 'logs';
 
 const tabs = [
   { id: 'catalog', label: 'Catalog & dispense', icon: 'medication' },
@@ -52,7 +63,7 @@ const tabResources: Record<InvTab, InventoryRead[]> = {
   adjust: ['batches'],
   alerts: ['batches', 'reorder-suggestions', 'expiring-soon'],
   logs: ['logs'],
-  addmed: ['medicines'],
+  addmed: ['medicines', 'ingredients'],
 };
 
 function getExpiryStatus(expiryDate: string) {
@@ -74,7 +85,8 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
       });
   }, [activeTab]);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
-  const dialogOpen = confirmDialog !== null;
+  const [ingredientDraft, setIngredientDraft] = useState<string | null>(null);
+  const dialogOpen = confirmDialog !== null || ingredientDraft !== null;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [readStatus, setReadStatus] = useState<Partial<Record<InventoryRead, 'ready' | 'error'>>>({});
@@ -123,6 +135,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
   /* ── New medicine ────────────────────────────────────────── */
   const [newMedName, setNewMedName] = useState('');
   const [newMedGeneric, setNewMedGeneric] = useState('');
+  const [ingredients, setIngredients] = useState<string[]>([]);
   const [newMedForm, setNewMedForm] = useState('Tablet');
   const [newMedStrength, setNewMedStrength] = useState('500mg');
   const [newMedUnit, setNewMedUnit] = useState('pcs');
@@ -188,6 +201,15 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
       data.some((medicine) => medicine.medicine_id === selected) ? selected : data[0]?.medicine_id ?? ''
     );
   });
+
+  const fetchIngredients = () => readInventory<string[]>('ingredients', (data) => {
+    setIngredients(data);
+    setNewMedGeneric((current) => data.includes(current) ? current : '');
+  });
+
+  useEffect(() => {
+    if (activeTab === 'addmed') fetchIngredients();
+  }, [activeTab]);
 
   const fetchReorderAndAlerts = () => Promise.all([
     readInventory<any[]>('reorder-suggestions', setReorderSuggestions),
@@ -331,7 +353,12 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
   const submitInventoryChange = async (
     path: string,
     request: Pick<RequestInit, 'method' | 'body'>,
-    messages: { pending: string; failed: string },
+    messages: {
+      pending: string;
+      failed: string;
+      onConflict?: (data: InventoryMutationResult) => boolean;
+      onSuccess?: (data: InventoryMutationResult) => void;
+    },
   ) => {
     if (submittingRef.current) return false;
     submittingRef.current = true;
@@ -345,7 +372,9 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
           ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
           : { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json().catch(() => ({}));
+      const data: InventoryMutationResult = await res.json().catch(() => ({}));
+      if (res.status === 409 && messages.onConflict?.(data)) return false;
+      if (res.ok) messages.onSuccess?.(data);
       setNotice(res.ok
         ? { tone: 'success', text: data.message || 'Inventory updated.' }
         : { tone: 'error', text: data.error || messages.failed });
@@ -443,7 +472,64 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
     });
   };
 
-  const executeCreateMedicine = async () => {
+  const selectIngredient = (name: string) => {
+    setIngredients((current) => current.includes(name) ? current : [...current, name].sort((a, b) => a.localeCompare(b)));
+    setNewMedGeneric(name);
+    fetchIngredients();
+  };
+
+  const showIngredientReview = (name: string, similarIngredients: string[], existingIngredient: string | null = null) => {
+    setIngredientDraft(null);
+    setNotice(null);
+    const similarNames = similarIngredients.map(ingredient => `• ${ingredient}`).join('\n');
+    const message = existingIngredient
+      ? `“${existingIngredient}” is already in the ingredient list.`
+      : `Add “${name}” to the clinic's ingredient list?${similarNames ? `\n\nReview similar ingredients\n${similarNames}` : ''}`;
+    setConfirmDialog({
+      title: existingIngredient ? 'Ingredient already listed' : 'Confirm new ingredient',
+      message,
+      cancelLabel: 'Edit name',
+      confirmLabel: existingIngredient ? 'Use existing ingredient' : similarNames ? 'Confirm different ingredient' : 'Add ingredient',
+      onCancel: () => setIngredientDraft(name),
+      onConfirm: async () => {
+        if (existingIngredient) {
+          selectIngredient(existingIngredient);
+          return true;
+        }
+        return submitInventoryChange('ingredients', {
+          method: 'POST',
+          body: JSON.stringify({ name, reviewed_ingredients: similarIngredients }),
+        }, {
+          pending: 'Adding ingredient…',
+          failed: 'Failed to add the ingredient.',
+          onConflict: ({ similarIngredients: currentMatches }) => {
+            if (!Array.isArray(currentMatches) || currentMatches.length === 0) return false;
+            showIngredientReview(name, currentMatches);
+            return true;
+          },
+          onSuccess: ({ ingredientName }) => {
+            if (ingredientName) selectIngredient(ingredientName);
+          },
+        });
+      },
+    });
+  };
+
+  const handleReviewIngredient = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = normalizeIngredientName(ingredientDraft ?? '');
+    if (!name) return;
+    const { existingIngredient, similarIngredients } = findIngredientMatches(name, ingredients);
+    showIngredientReview(name, similarIngredients, existingIngredient);
+  };
+
+  const closeConfirmation = () => {
+    setNotice(null);
+    setConfirmDialog(null);
+    confirmDialog?.onCancel?.();
+  };
+
+  const executeCreateMedicine = async (reviewedMedicineIds: number[] = []) => {
     const saved = await submitInventoryChange('medicines', {
       method: 'POST',
       body: JSON.stringify({
@@ -453,8 +539,17 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
         strength: newMedStrength.trim(),
         unit: newMedUnit,
         reorder_level: Number(newMedReorder),
+        reviewed_medicine_ids: reviewedMedicineIds,
       }),
-    }, { pending: 'Registering new formulary medicine…', failed: 'Failed to add medicine.' });
+    }, {
+      pending: 'Registering new formulary medicine…',
+      failed: 'Failed to add medicine.',
+      onConflict: ({ possibleDuplicates }) => {
+        if (!Array.isArray(possibleDuplicates) || possibleDuplicates.length === 0) return false;
+        showMedicineConfirmation(possibleDuplicates);
+        return true;
+      },
+    });
     if (saved) {
       setNewMedName('');
       setNewMedGeneric('');
@@ -463,17 +558,36 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
     return saved;
   };
 
+  const showMedicineConfirmation = (matches: FormularyMedicineMatch[]) => {
+    const hasSimilarBrands = matches.length > 0;
+    const existingEntries = matches.map(match => `• ${match.name} · ${match.form} · ${match.strength}`).join('\n');
+    setNotice(null);
+    setConfirmDialog({
+      title: 'Confirm Formulary Entry',
+      message: `Add new medicine to formulary?\n\n• Name: ${newMedName.trim()}\n• Generic: ${newMedGeneric.trim()}\n• Form & Strength: ${newMedForm} · ${newMedStrength.trim()}\n• Buffer threshold: ${newMedReorder} ${newMedUnit}`,
+      warning: hasSimilarBrands ? `This brand name is similar to an existing formulary entry. Confirm that it is a different brand before adding it.\n${existingEntries}` : undefined,
+      cancelLabel: hasSimilarBrands ? 'Edit entry' : undefined,
+      confirmLabel: hasSimilarBrands ? 'Confirm different brand' : 'Add to Formulary',
+      onConfirm: () => executeCreateMedicine(matches.map(match => match.medicine_id)),
+    });
+  };
+
   const handleCreateMedicine = (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingRef.current) return;
+    if (!ingredients.includes(newMedGeneric)) {
+      setNotice({ tone: 'error', text: selectIngredientMessage });
+      return;
+    }
 
-    setConfirmDialog({
-      title: 'Confirm Formulary Entry',
-      message: `Save medicine to formulary?\n\n• Name: ${newMedName.trim()}\n• Generic: ${newMedGeneric.trim()}\n• Form & Strength: ${newMedForm} · ${newMedStrength.trim()}\n• Buffer threshold: ${newMedReorder} ${newMedUnit}`,
-      confirmLabel: 'Save Medicine',
-      isDestructive: false,
-      onConfirm: executeCreateMedicine,
-    });
+    const { exactDuplicate, possibleDuplicates } = findFormularyMatches({
+      name: newMedName, generic_name: newMedGeneric, form: newMedForm, strength: newMedStrength,
+    }, medicines);
+    if (exactDuplicate) {
+      setNotice({ tone: 'error', text: duplicateMedicineMessage });
+      return;
+    }
+    showMedicineConfirmation(possibleDuplicates);
   };
 
   const handleDeleteMedicine = (medicineId: number, medName: string) => {
@@ -501,8 +615,8 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
     display: 'block', fontSize: 11.5, fontWeight: 700,
     color: T.textSub, marginBottom: 6,
   };
-  const formularyFieldLabel = { ...fieldLabel, marginBottom: 2 };
   const formularyInputStyle = { ...inputStyle, padding: '6px 12px' };
+  const dialogActionStyle = { padding: '0 var(--sp-4)', minHeight: 36 };
 
   return (
     <section className="inventory-workspace" data-workspace-view aria-labelledby="inventory-title">
@@ -1013,7 +1127,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
 
             <form onSubmit={handleCreateMedicine} className="inventory-form-stack">
               <div>
-                <label htmlFor="inventory-brand" style={formularyFieldLabel}>Brand / trade name</label>
+                <label htmlFor="inventory-brand" className="inventory-formulary-label">Brand / trade name</label>
                 <input
                   id="inventory-brand"
                   disabled={isSubmitting}
@@ -1025,20 +1139,32 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                 />
               </div>
               <div>
-                <label htmlFor="inventory-generic" style={formularyFieldLabel}>Generic active ingredient</label>
-                <input
-                  id="inventory-generic"
-                  disabled={isSubmitting}
-                  style={formularyInputStyle}
-                  placeholder="e.g. Ibuprofen + Paracetamol"
-                  value={newMedGeneric}
-                  onChange={(e) => setNewMedGeneric(e.target.value)}
-                  required
-                />
+                <label htmlFor="inventory-generic" className="inventory-formulary-label">Generic active ingredient</label>
+                <div className="inventory-ingredient-controls">
+                  <IngredientPicker
+                    id="inventory-generic"
+                    ingredients={ingredients}
+                    value={newMedGeneric}
+                    onSelect={setNewMedGeneric}
+                    disabled={isSubmitting || ingredients.length === 0}
+                    placeholder={ingredients.length > 0
+                      ? 'Search ingredients…'
+                      : emptyText('ingredients', 'No ingredients in the clinic list')}
+                    inputStyle={formularyInputStyle}
+                  />
+                  <button
+                    type="button"
+                    style={{ ...btnGhost, padding: '0 var(--sp-3)', borderRadius: T.radius.md }}
+                    disabled={isSubmitting}
+                    onClick={() => setIngredientDraft('')}
+                  >
+                    Add new ingredient
+                  </button>
+                </div>
               </div>
               <div className="inventory-field-grid">
                 <div>
-                  <label htmlFor="inventory-dosage-form" style={formularyFieldLabel}>Dosage form</label>
+                  <label htmlFor="inventory-dosage-form" className="inventory-formulary-label">Dosage form</label>
                   <select id="inventory-dosage-form" disabled={isSubmitting} style={formularyInputStyle} value={newMedForm} onChange={(e) => setNewMedForm(e.target.value)}>
                     <option value="Tablet">Tablet</option>
                     <option value="Capsule">Capsule</option>
@@ -1049,7 +1175,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="inventory-strength" style={formularyFieldLabel}>Strength</label>
+                  <label htmlFor="inventory-strength" className="inventory-formulary-label">Strength</label>
                   <input
                     id="inventory-strength"
                     disabled={isSubmitting}
@@ -1063,7 +1189,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
               </div>
               <div className="inventory-field-grid">
                 <div>
-                  <label htmlFor="inventory-unit" style={formularyFieldLabel}>Unit</label>
+                  <label htmlFor="inventory-unit" className="inventory-formulary-label">Unit</label>
                   <input
                     id="inventory-unit"
                     disabled={isSubmitting}
@@ -1075,7 +1201,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                   />
                 </div>
                 <div>
-                  <label htmlFor="inventory-buffer" style={formularyFieldLabel}>Buffer threshold</label>
+                  <label htmlFor="inventory-buffer" className="inventory-formulary-label">Buffer threshold</label>
                   <input
                     id="inventory-buffer"
                     disabled={isSubmitting}
@@ -1088,7 +1214,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                   />
                 </div>
               </div>
-              <button type="submit" style={btnPrimary} disabled={isSubmitting}>
+              <button type="submit" style={btnPrimary} disabled={isSubmitting || ingredients.length === 0}>
                 <Icon name="add" size={14} /> Add to master formulary
               </button>
             </form>
@@ -1182,31 +1308,54 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
       )}
       </div>
 
+      {ingredientDraft !== null && (
+        <Dialog label="Add new ingredient" size="compact" fallbackFocusId="inventory-title" onDismiss={() => setIngredientDraft(null)}>
+          <form className="modal-card inventory-dialog-card" onSubmit={handleReviewIngredient}>
+            <h3 className="dialog-header">Add new ingredient</h3>
+            <div>
+              <label htmlFor="inventory-new-ingredient" className="inventory-formulary-label">Generic ingredient name</label>
+              <input
+                id="inventory-new-ingredient"
+                style={formularyInputStyle}
+                data-dialog-initial
+                value={ingredientDraft}
+                onChange={(event) => setIngredientDraft(event.target.value)}
+                maxLength={150}
+                required
+              />
+            </div>
+            <div className="inventory-dialog-actions dialog-footer">
+              <button type="button" style={{ ...btnGhost, ...dialogActionStyle }} onClick={() => setIngredientDraft(null)}>Cancel</button>
+              <button type="submit" style={{ ...btnPrimary, ...dialogActionStyle }} disabled={!ingredientDraft.trim()}>Review ingredient</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
       {/* ── CONFIRMATION MODAL ──────────────────────────── */}
       {confirmDialog && (
-        <Dialog label={confirmDialog.title} size="compact" busy={isSubmitting} fallbackFocusId="inventory-title" onDismiss={() => { setNotice(null); setConfirmDialog(null); }}>
-          <div className="modal-card">
-            <h3 className="dialog-header" id="inventory-dialog-title" style={{
-              margin: '0 0 12px', fontSize: 17, fontWeight: 800,
-              color: confirmDialog.isDestructive ? T.danger : T.primary,
-            }}>
+        <Dialog key={confirmDialog.warning ?? confirmDialog.message} label={confirmDialog.title} size="compact" busy={isSubmitting} fallbackFocusId="inventory-title" onDismiss={closeConfirmation}>
+          <div className="modal-card inventory-dialog-card">
+            <h3 className="dialog-header" id="inventory-dialog-title" style={confirmDialog.isDestructive ? { color: T.danger } : undefined}>
               {confirmDialog.title}
             </h3>
-            <p id="inventory-dialog-message" style={{
-              fontSize: 13, color: T.textSub, margin: '0 0 22px',
-              lineHeight: 1.55, whiteSpace: 'pre-line',
-            }}>
+            <p id="inventory-dialog-message" className="inventory-dialog-message">
               {confirmDialog.message}
             </p>
+            {confirmDialog.warning && (
+              <p className="inventory-dialog-warning" role="alert" style={calloutDanger()}>
+                {confirmDialog.warning}
+              </p>
+            )}
             <div className="inventory-dialog-actions dialog-footer">
               {notice?.tone === 'error' && <p className="dialog-error" role="alert">{notice.text}</p>}
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => { setNotice(null); setConfirmDialog(null); }}
-                data-dialog-initial style={btnGhost}
+                onClick={closeConfirmation}
+                data-dialog-initial style={{ ...btnGhost, ...dialogActionStyle }}
               >
-                Cancel
+                {confirmDialog.cancelLabel || 'Cancel'}
               </button>
               <button
                 type="button"
@@ -1216,6 +1365,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                 }}
                 style={{
                   ...btnPrimary,
+                  ...dialogActionStyle,
                   background: confirmDialog.isDestructive ? T.danger : T.primary,
                   color: confirmDialog.isDestructive ? T.textOnDanger : T.textOnPrimary,
                 }}

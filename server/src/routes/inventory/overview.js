@@ -56,6 +56,15 @@ export function registerInventoryOverview(router) {
     }
   });
 
+  router.get('/ingredients', authenticateToken, requireRoles('DOCTOR', 'NURSE', 'ADMIN'), async (_req, res) => {
+    try {
+      const [ingredients] = await pool.query('SELECT name FROM FORMULARY_INGREDIENTS ORDER BY name');
+      res.json(ingredients.map(ingredient => ingredient.name));
+    } catch (error) {
+      handleReadError(res, error, 'Failed to fetch formulary ingredients:', 'Failed to load ingredient choices.');
+    }
+  });
+
   // GET /api/inventory/expiring-soon
   // Return batches approaching expiry.
   router.get('/expiring-soon', authenticateToken, requireRoles('NURSE', 'DOCTOR', 'ADMIN'), async (req, res) => {

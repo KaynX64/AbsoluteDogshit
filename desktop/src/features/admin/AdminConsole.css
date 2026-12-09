@@ -244,7 +244,7 @@
   transform: translateX(12px);
 }
 
-.admin-create-user-dialog .admin-responder-card {
+.admin-responder-card {
   margin-top: 14px;
   padding: 10px 14px 12px;
   color: light-dark(#44372e, #f2e4d5);
@@ -253,7 +253,11 @@
   border-radius: var(--r-md);
 }
 
-.admin-create-user-dialog .admin-responder-card p {
+#admin-account-form .admin-responder-card {
+  margin-bottom: 20px;
+}
+
+.admin-responder-card p {
   margin: 2px 0 0;
   color: light-dark(#655448, #e0c9b5);
   font-size: 13px;

@@ -36,7 +36,10 @@ export function registerUserDirectoryRoutes(router, io) {
                ELSE 0 END AS is_qualified_responder,
               DATE_FORMAT(u.qualified_responder_since, '%Y-%m-%d %H:%i') as qualified_responder_since,
               u.qualified_responder_note,
-              CASE WHEN qs.enforced=0 AND u.requires_responder_appointment=0 AND qa.appointment_id IS NULL AND r.code IN ('EMERGENCY_RESPONDER', 'NURSE', 'DOCTOR', 'ADMIN')
+              qa.level AS responder_appointment_level,
+              (qa.status='suspended' AND qa.end_reason IN ('Account created inactive.', 'Account inactive at assignment.')) AS responder_assignment_pending_activation,
+              CASE WHEN u.is_active=1 AND u.deleted_at IS NULL AND qs.enforced=0 AND u.requires_responder_appointment=0
+                AND qa.appointment_id IS NULL AND r.code IN ('EMERGENCY_RESPONDER', 'NURSE', 'DOCTOR', 'ADMIN')
                    THEN TRUE ELSE FALSE END as sos_via_role,
               sp.student_no, sp.course, sp.year_level,
               fp.faculty_no,
