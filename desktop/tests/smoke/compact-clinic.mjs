@@ -100,6 +100,29 @@ try {
         const rows = many(id => Object.fromEntries(columns.map(({ columnName }) => [columnName, 'Fixture record ' + ((page - 1) * 15 + id)]))).slice(0, 15);
         return Response.json({ tableName: 'USERS', page, columns, rows, totalPages: 2, totalRows: 30 });
       }
+      if (path.endsWith('/admin/db/account-import/preview')) {
+        const csv = await options.body.get('csv').text();
+        if (!csv.includes('import-fixture-101@example.invalid')) return Response.json({ error: 'Wrong fixture CSV.' }, { status: 400 });
+        const accounts = csv.split('\\r\\n').slice(1).map(row => row.split(','));
+        return Response.json({
+          batchId: 'fixture-batch', previewToken: 'fixture-preview',
+          rows: accounts.map(([firstName, lastName, email, role, student_no], index) => ({
+            line: index + 2, errors: [], account: {
+              firstName, lastName, email, role, active: true, profile: { student_no, course: 'Computing' },
+            },
+          })),
+        });
+      }
+      if (path.endsWith('/admin/db/account-import/commit')) {
+        if (options.body.get('batchId') !== 'fixture-batch' || options.body.get('previewToken') !== 'fixture-preview') {
+          return Response.json({ error: 'Missing preview confirmation.' }, { status: 400 });
+        }
+        const accounts = (await options.body.get('csv').text()).split('\\r\\n').slice(1);
+        const credentials = accounts.map((row, index) => ({
+          email: row.split(',')[2], password: 'fixture-password-only-' + index,
+        }));
+        return Response.json({ count: accounts.length, replayed: false, credentials }, { status: 201 });
+      }
       if (path.endsWith('/admin/users')) return Response.json(many(id => ({
         id, name: 'Fixture user ' + id, email: 'user' + id + '@example.invalid',
         role: ['STUDENT', 'DOCTOR', 'DENTIST', 'NURSE', 'FACULTY', 'NON_TEACHING', 'EMERGENCY_RESPONDER', 'ADMIN'][id % 8],
@@ -521,6 +544,30 @@ try {
   await run("document.querySelector('.db-table-list').scrollTop = 0");
   const databaseImage = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(screenshots, 'database-studio.png'), Buffer.from(databaseImage.data, 'base64'));
+
+  await run("smoke.click('Import accounts', '.db-studio button')");
+  await wait("document.querySelector('dialog[open] .account-import')");
+  await run(`(() => {
+    const input = document.querySelector('.account-import input[type=file]');
+    const data = new DataTransfer();
+    const rows = Array.from({ length: 101 }, (_, index) =>
+      'Import,Fixture,import-fixture-' + (index + 1) + '@example.invalid,STUDENT,' + String(index + 1).padStart(4, '0'));
+    const file = ['first_name,last_name,email,role_code,student_no', ...rows].join('\\r\\n');
+    data.items.add(new File([file], 'accounts.csv', { type: 'text/csv' }));
+    input.files = data.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await run("smoke.click('Preview import', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0007')");
+  assert.equal(await run("document.querySelectorAll('.account-import-preview tbody tr').length"), 50);
+  await run("smoke.click('Next rows', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0051')");
+  await run("smoke.click('Next rows', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0101')");
+  await run("smoke.click('Create 101 accounts', 'dialog button')");
+  await wait("document.querySelector('dialog[open] .account-import [role=status]')?.textContent.includes('101 accounts created.')");
+  assert.equal(await run("Array.from(document.querySelectorAll('dialog[open] button')).some(button => button.textContent === 'Download initial passwords')"), true);
+  await run("smoke.click('Done', 'dialog button')");
 
   await run("smoke.click('Users & roles', '.sb-item')");
   await verifyAccountLayout(run, wait, async (width, height) => {

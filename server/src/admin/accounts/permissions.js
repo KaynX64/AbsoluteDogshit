@@ -59,13 +59,8 @@ export async function setAdminPermissionGrants(connection, targetUserId, codes, 
   }
 }
 
-/**
- * Guard helper — resolves the caller's archetype and throws a 403 failure
- * unless the caller is a Super Admin. Used by every admin-lifecycle route
- * so non-super admins cannot create, promote, edit or override
- * administrator accounts (including Super Admin passwords).
- */
-export async function requireSuperAdminCaller(req, connection) {
+// Read and lock an active administrator's effective grants in the caller's transaction.
+export async function lockAdminPermissions(connection, userId) {
   const [rows] = await connection.query(`
     SELECT ap.code FROM USERS u
     JOIN USER_ROLES ur ON ur.user_id = u.user_id
@@ -73,9 +68,14 @@ export async function requireSuperAdminCaller(req, connection) {
     LEFT JOIN USER_ADMIN_PERMISSIONS uap ON uap.user_id = u.user_id
     LEFT JOIN ADMIN_PERMISSIONS ap ON ap.permission_id = uap.permission_id
     WHERE u.user_id = ? AND u.is_active = TRUE AND u.deleted_at IS NULL
-    FOR SHARE`, [req.user.user_id]);
-  const caller = classifyAdminPermissions(rows.map(row => row.code).filter(Boolean));
-  if (!rows.length || !caller.isSuper) {
+    FOR SHARE`, [userId]);
+  return classifyAdminPermissions(rows.map(row => row.code).filter(Boolean));
+}
+
+// Protect administrator account lifecycle changes with the locked grants.
+export async function requireSuperAdminCaller(req, connection) {
+  const caller = await lockAdminPermissions(connection, req.user.user_id);
+  if (!caller.isSuper) {
     throw fail('Only a Super Admin can perform this administrator-account action.', 403);
   }
   return caller;

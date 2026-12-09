@@ -1,8 +1,13 @@
+import { useState } from 'react';
 import { T, btnGhost } from '../../theme';
 import Icon from '../../shared/ui/Icon';
 import { I } from './adminIcons';
+import AccountImportDialog from './AccountImportDialog';
 
 interface DatabaseStudioProps {
+  canImportAccounts: boolean;
+  isSuper: boolean;
+  onAccountsImported: () => void;
   dbTablesList: { tableName: string }[];
   isTableReadOnly: boolean;
   tableReadOnlyReason: 'audit' | 'security' | null;
@@ -23,6 +28,9 @@ interface DatabaseStudioProps {
 }
 
 export default function DatabaseStudio({
+  canImportAccounts,
+  isSuper,
+  onAccountsImported,
   dbTablesList,
   isTableReadOnly,
   tableReadOnlyReason,
@@ -41,6 +49,7 @@ export default function DatabaseStudio({
   handleDeleteDbRow,
   tableTotalPages,
 }: DatabaseStudioProps) {
+  const [importOpen, setImportOpen] = useState(false);
   return (
     <div className="admin-bounded-view db-studio">
       <div style={{
@@ -60,6 +69,9 @@ export default function DatabaseStudio({
             {dbTablesList.length} normalized tables · showing a practical subset
           </span>
         </div>
+        {canImportAccounts && (
+          <button type="button" style={btnGhost} onClick={() => setImportOpen(true)}>Import accounts</button>
+        )}
         {isTableReadOnly && (
           <span style={{
             padding: '5px 14px', borderRadius: T.radius.pill,
@@ -71,6 +83,12 @@ export default function DatabaseStudio({
           </span>
         )}
       </div>
+      {canImportAccounts && importOpen && (
+        <AccountImportDialog isSuper={isSuper} onClose={() => setImportOpen(false)} onImported={() => {
+          onAccountsImported();
+          if (selectedDbTable) void fetchTableData(selectedDbTable, tablePage, dbSearchFilter);
+        }} />
+      )}
 
       <div className="db-studio-body">
         {/* Left: table list */}

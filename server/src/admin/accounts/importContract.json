@@ -1,0 +1,5 @@
+{
+  "roles": ["STUDENT", "FACULTY", "NON_TEACHING", "NURSE", "DOCTOR", "DENTIST", "EMERGENCY_RESPONDER", "ADMIN"],
+  "columns": ["first_name", "last_name", "email", "phone", "role_code", "is_active", "student_no", "course", "year_level", "faculty_no", "employee_no", "license_no", "admin_no", "specialty", "department", "position"],
+  "defaults": ["role_code", "is_active", "course", "year_level", "specialty", "department", "position"]
+}

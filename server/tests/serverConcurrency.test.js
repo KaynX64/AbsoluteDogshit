@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Server as SocketServer } from 'socket.io';
 import { drainServer } from '../src/bootstrap/shutdown.js';
@@ -78,13 +79,13 @@ async function mountedApi(t) {
   t.after(() => new Promise(/* Wait for the fixture HTTP listener to finish closing. */ resolve => server.close(resolve)));
 
   // Send an authenticated request to the mounted fixture API.
-  const request = (path, { userId = 2, roles = ['DOCTOR'], method = 'GET', json, token, headers = {} } = {}) => {
+  const request = (path, { userId = 2, roles = ['DOCTOR'], method = 'GET', json, body, token, headers = {}, timeout = 7_000 } = {}) => {
     token ??= jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
     return fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
       method,
-      signal: AbortSignal.timeout(7_000),
-      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', ...headers },
-      body: json === undefined ? undefined : JSON.stringify(json),
+      signal: AbortSignal.timeout(timeout),
+      headers: { authorization: 'Bearer ' + token, ...(body ? {} : { 'content-type': 'application/json' }), ...headers },
+      body: json === undefined ? body : JSON.stringify(json),
     });
   };
   return { request, emit };
@@ -562,6 +563,163 @@ test('campus account creation saves optional health details and rolls back inval
   assert.equal(emptyResponse.status, 201, empty.error);
   const [[emptyProfile]] = await db.query('SELECT COUNT(*) AS total FROM HEALTH_PROFILES WHERE user_id = ?', [empty.userId]);
   assert.equal(emptyProfile.total, 0);
+});
+
+test('Database Studio account import validates every role, rolls back the batch and hands off passwords once', { skip }, async t => {
+  const db = await fixture(t);
+  const { runMigrations } = await import('../src/db/migrate.js');
+  await runMigrations(db);
+  const { request } = await mountedApi(t);
+  const superAdmin = { userId: 1, roles: ['ADMIN'] };
+  const columns = ['first_name', 'last_name', 'email', 'role_code', 'student_no', 'course', 'faculty_no',
+    'employee_no', 'license_no', 'admin_no', 'is_active'];
+  const csv = rows => [columns.join(','), ...rows.map(row => columns.map(
+    field => '"' + String(row[field] ?? '').replaceAll('"', '""') + '"',
+  ).join(','))].join('\r\n');
+  const roster = (email, role_code, fields = {}) => ({
+    first_name: 'CSV, Sample', last_name: 'Account', email: email + '@roster.example.test', role_code, ...fields,
+  });
+  const defaults = { role_code: 'STUDENT', is_active: 'suspended', course: 'Computing', year_level: '2', department: 'Campus services' };
+  const call = (action, file, actor = superAdmin, confirmation = {}) => {
+    const body = new FormData();
+    body.set('csv', new Blob([file], { type: 'text/csv' }), 'roster.csv');
+    body.set('defaults', JSON.stringify(defaults));
+    for (const [key, value] of Object.entries(confirmation)) body.set(key, value);
+    return request('/admin/db/account-import/' + action, { ...actor, method: 'POST', body });
+  };
+  const clean = csv([
+    roster('student', '', { student_no: '0007', course: 'Nursing', is_active: 'active' }),
+    roster('faculty', 'FACULTY', { faculty_no: 'F-7' }),
+    roster('support', 'NON_TEACHING', { employee_no: 'E-7' }),
+    roster('nurse', 'NURSE', { license_no: 'NR-7' }),
+    roster('doctor', 'DOCTOR', { license_no: 'DR-7' }),
+    roster('dentist', 'DENTIST', { license_no: 'DT-7' }),
+    roster('responder', 'EMERGENCY_RESPONDER'),
+    roster('admin', 'admin', { admin_no: 'A-7', is_active: 'active' }),
+  ]);
+
+  const limited = await request('/admin/users', { ...superAdmin, method: 'POST', json: {
+    first_name: 'Limited', last_name: 'Fixture', email: 'limited@import-test.example.test',
+    password: 's7#y7M4cj9!gDPMZ', role_code: 'ADMIN', admin_permissions: ['DATABASE_MANAGE'],
+  } });
+  assert.equal(limited.status, 201);
+  const limitedActor = { roles: ['ADMIN'], userId: (await limited.json()).userId };
+  const missingGrant = await call('preview', clean, limitedActor);
+  assert.equal(missingGrant.status, 403);
+  assert.equal((await missingGrant.json()).requiredPermission, 'USERS_MANAGE');
+  const grant = await request('/admin/users/' + limitedActor.userId + '/permissions', {
+    ...superAdmin, method: 'PUT', json: { admin_permissions: ['DATABASE_MANAGE', 'USERS_MANAGE'] },
+  });
+  assert.equal(grant.status, 200);
+  assert.equal((await call('preview', clean, limitedActor)).status, 403);
+  assert.equal((await call('preview', csv([roster('allowed', 'NON_TEACHING')]), limitedActor)).status, 200);
+
+  const [[archived]] = await db.query('SELECT email FROM USERS WHERE user_id = 5');
+  await db.query('UPDATE USERS SET deleted_at = NOW() WHERE user_id = 5');
+  const invalid = csv([
+    { ...roster('archived', 'NON_TEACHING'), email: archived.email },
+    roster('duplicate', 'NON_TEACHING'), roster('DUPLICATE', 'NON_TEACHING'), roster('unlicensed', 'NURSE'),
+  ]);
+  const invalidPreview = await (await call('preview', invalid)).json();
+  assert.equal(invalidPreview.batchId, undefined);
+  assert.deepEqual(invalidPreview.rows.map(row => row.line), [2, 3, 4, 5]);
+  assert.match(invalidPreview.rows[0].errors.join(' '), /existing or archived/);
+  assert.match(invalidPreview.rows[1].errors.join(' '), /more than once/);
+  assert.match(invalidPreview.rows[2].errors.join(' '), /more than once/);
+  assert.match(invalidPreview.rows[3].errors.join(' '), /license number/);
+
+  const previewResponse = await call('preview', '\ufeff' + clean);
+  const preview = await previewResponse.json();
+  assert.equal(previewResponse.status, 200, preview.error);
+  assert.ok(preview.batchId);
+  assert.deepEqual(preview.rows[0].account.profile, { student_no: '0007', course: 'Nursing', year_level: 2 });
+  assert.equal(preview.rows[1].account.profile.department, 'Campus services');
+  assert.equal(preview.rows[1].account.active, false);
+  assert.equal(preview.rows[7].account.active, true);
+  const confirmation = { batchId: preview.batchId, previewToken: preview.previewToken };
+  assert.equal((await call('commit', clean, superAdmin, confirmation)).status, 409);
+
+  await db.query(`CREATE TRIGGER reject_import_audit BEFORE INSERT ON AUDIT_LOGS
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture import audit failure'`);
+  const commit = () => call('commit', '\ufeff' + clean, superAdmin, confirmation);
+  assert.equal((await commit()).status, 500);
+  const [[rolledBack]] = await db.query(`SELECT
+    (SELECT COUNT(*) FROM USERS WHERE email LIKE '%@roster.example.test') AS accounts,
+    (SELECT COUNT(*) FROM ACCOUNT_IMPORT_BATCHES) AS batches`);
+  assert.deepEqual(rolledBack, { accounts: 0, batches: 0 });
+  await db.query('DROP TRIGGER reject_import_audit');
+
+  const outcomes = await Promise.all([commit(), commit()]);
+  assert.deepEqual(outcomes.map(response => response.status).sort(), [200, 201]);
+  const creationResponse = outcomes.find(response => response.status === 201);
+  assert.equal(creationResponse.headers.get('cache-control'), 'no-store');
+  const created = await creationResponse.json();
+  const replay = await outcomes.find(response => response.status === 200).json();
+  assert.deepEqual(replay, { count: 8, replayed: true });
+  assert.equal(created.count, 8);
+  assert.equal(new Set(created.credentials.map(row => row.password)).size, 8);
+  const [users] = await db.query(`SELECT u.user_id, u.email, u.password_hash, u.is_active, r.code,
+    (SELECT COUNT(*) FROM USER_ADMIN_PERMISSIONS g WHERE g.user_id = u.user_id) AS grants
+    FROM USERS u JOIN USER_ROLES ur USING (user_id) JOIN ROLES r USING (role_id)
+    WHERE email LIKE '%@roster.example.test' ORDER BY u.user_id`);
+  assert.deepEqual(users.map(user => user.code), ['STUDENT', 'FACULTY', 'NON_TEACHING', 'NURSE', 'DOCTOR', 'DENTIST', 'EMERGENCY_RESPONDER', 'ADMIN']);
+  assert.deepEqual(users.map(user => user.is_active), [1, 0, 0, 0, 0, 0, 0, 1]);
+  assert.equal(users[7].grants, 0);
+  for (const { email, password } of created.credentials) {
+    assert.equal(await bcrypt.compare(password, users.find(user => user.email === email).password_hash), true);
+  }
+  const adminCredentials = created.credentials.find(({ email }) => email === users[7].email);
+  const login = await request('/auth/login', { method: 'POST', json: adminCredentials });
+  assert.equal(login.status, 200);
+  const [entries] = await db.query("SELECT new_value FROM AUDIT_LOGS WHERE JSON_UNQUOTE(JSON_EXTRACT(new_value, '$.batch_id')) = ?", [preview.batchId]);
+  assert.equal(entries.length, 8);
+  assert.ok(created.credentials.every(({ password }) => !JSON.stringify(entries).includes(password)));
+  const assign = await request('/admin/users/' + users[7].user_id + '/permissions', {
+    ...superAdmin, method: 'PUT', json: { admin_permissions: ['USERS_MANAGE'] },
+  });
+  assert.equal(assign.status, 200);
+});
+
+test('Database Studio previews large CSV files and commits more than 100 accounts together', { skip }, async t => {
+  const db = await fixture(t);
+  const { runMigrations } = await import('../src/db/migrate.js');
+  await runMigrations(db);
+  const { request } = await mountedApi(t);
+  const call = (action, rows, confirmation = {}) => {
+    const file = ['first_name,last_name,email,role_code', ...rows].join('\r\n');
+    const body = new FormData();
+    body.set('csv', new Blob([file], { type: 'text/csv' }), 'large-roster.csv');
+    for (const [key, value] of Object.entries(confirmation)) body.set(key, value);
+    return request('/admin/db/account-import/' + action, { userId: 1, roles: ['ADMIN'], method: 'POST', body, timeout: 60_000 });
+  };
+  const makeRow = email => `${'First'.padEnd(98, 'a')},${'Last'.padEnd(98, 'b')},${email},NON_TEACHING`;
+  const duplicateFile = [
+    makeRow('straße@large-import.example.test'),
+    ...Array.from({ length: 1100 }, (_, i) => makeRow(`sample-${i}@large-import.example.test`)),
+    makeRow('STRASSE@large-import.example.test'),
+  ];
+  assert.ok(Buffer.byteLength(duplicateFile.join('\r\n')) > 256 * 1024);
+  const duplicate = await call('preview', duplicateFile);
+  assert.equal(duplicate.status, 200);
+  const flagged = await duplicate.json();
+  assert.equal(flagged.rows.length, duplicateFile.length);
+  assert.equal(flagged.previewToken, undefined);
+  assert.deepEqual(flagged.rows.filter(row => row.errors.length).map(row => row.line), [2, duplicateFile.length + 1]);
+  assert.ok(flagged.rows[0].errors[0].includes('more than once'));
+
+  const cleanFile = duplicateFile.slice(1, 102);
+  const preview = await (await call('preview', cleanFile)).json();
+  assert.ok(preview.previewToken);
+  const confirmation = { batchId: preview.batchId, previewToken: preview.previewToken };
+  const response = await call('commit', cleanFile, confirmation);
+  const created = await response.json();
+  assert.equal(response.status, 201, created.error);
+  assert.equal(created.count, 101);
+  assert.equal(created.credentials.length, 101);
+  const replay = await (await call('commit', cleanFile, confirmation)).json();
+  assert.deepEqual(replay, { count: 101, replayed: true });
+  const [[receipt]] = await db.query('SELECT account_count FROM ACCOUNT_IMPORT_BATCHES WHERE batch_id = ?', [preview.batchId]);
+  assert.equal(receipt.account_count, 101);
 });
 
 // Verify that Terminal grants can be assigned at account creation and revoked during the same session.

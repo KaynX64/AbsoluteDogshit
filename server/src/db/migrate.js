@@ -29,8 +29,10 @@ import reviewDemoAccounts from './migrations/020-review-demo-accounts.js';
 import removeDemoAccounts from './migrations/021-remove-demo-account-flag.js';
 
 import sessionSecurity from './migrations/022-session-security.js';
+import accountImportBatches from './migrations/023-account-import-batches.js';
+import accountImportReceiptCount from './migrations/024-account-import-receipt-count.js';
 
-const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts, sessionSecurity];
+const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts, sessionSecurity, accountImportBatches, accountImportReceiptCount];
 const requiredTables = [
   'USERS', 'ROLES', 'USER_ROLES', 'STAFF_PROFILES', 'HEALTH_PROFILES', 'EMERGENCY_ALERTS',
   'PRESCRIPTIONS', 'PRESCRIPTION_ITEMS', 'INVENTORY_LOGS', 'MEDICAL_CLEARANCES', 'AUDIT_LOGS', 'APPOINTMENTS',

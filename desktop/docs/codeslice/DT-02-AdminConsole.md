@@ -14,7 +14,7 @@ The responder card leaves 20px below it. Password overrides show a live checklis
 
 Admin archetype buttons and permission cards use theme-aware surfaces, text and selection colors, matching account creation.
 
-Anchor commit: `da7e5a8`; ranges include working-tree changes. The account workspace uses compact heading/tab chrome and labelled dropdown filters; the shared controller retains ownership of filter state.
+Anchor commit: `eaf209f`; ranges include working-tree changes. The account workspace uses compact heading/tab chrome and labelled dropdown filters; the shared controller retains ownership of filter state.
 
 The render wrapper lets the desktop record views share the shell's available height. Database Studio, account lists, audit tables, and the incident list scroll within their own regions.
 
@@ -27,12 +27,12 @@ The render wrapper lets the desktop record views share the shell's available hei
 | 5 | 310-514 | const viewFetch | const viewFetch |
 | 6 | 515-550 | const handleArchiveUser | const handleArchiveUser |
 | 7 | 551-678 | const handleOpenEditModal | const handleOpenEditModal |
-| 8 | 679-804 | const handleSaveUserProfile | const handleSaveUserProfile |
-| 9 | 805-839 | const handleAdminResetPassword | const handleAdminResetPassword |
-| 10 | 840-1063 | const fetchDbTables | const fetchDbTables |
-| 11 | 1064-1092 | <ActiveAccounts | <ActiveAccounts |
-| 12 | 1093-1116 | <ArchivedAccounts | <ArchivedAccounts |
-| 13 | 1117-1381 | <AuditPanels | <AuditPanels |
-| 14 | 1382-1759 | <DatabaseStudio | <DatabaseStudio |
-| 15 | 1760-1982 | <StaffAnalyticsPermissions | <StaffAnalyticsPermissions |
-| 16 | 1983-2316 | <HealthProfileEditor | <HealthProfileEditor |
+| 8 | 679-802 | const handleSaveUserProfile | Account profile and grant updates |
+| 9 | 803-837 | const handleAdminResetPassword | const handleAdminResetPassword |
+| 10 | 838-1061 | const fetchDbTables | const fetchDbTables |
+| 11 | 1062-1090 | <ActiveAccounts | <ActiveAccounts |
+| 12 | 1091-1114 | <ArchivedAccounts | <ArchivedAccounts |
+| 13 | 1115-1379 | <AuditPanels | <AuditPanels |
+| 14 | 1380-1760 | <DatabaseStudio | Database Studio with CSV import access and refresh |
+| 15 | 1761-1983 | <StaffAnalyticsPermissions | <StaffAnalyticsPermissions |
+| 16 | 1984-2317 | <HealthProfileEditor | <HealthProfileEditor |

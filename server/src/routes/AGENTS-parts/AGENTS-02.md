@@ -10,6 +10,8 @@ Use `rg -n '<route path>' server/src/routes/<area>` to locate a handler. Feature
 
 The admin directory lists archived accounts with `GET /users?archived=true`. Its audited soft archive retains clinical and audit history and blocks self-archive and archiving the last active Super Admin. The advanced health-profile editor reads `GET /users/:id/health-profile` and saves through `PUT /users/:id`. The retired flag endpoint requires `RESPONDERS_MANAGE` and returns HTTP 409. Review applications and manage appointments through the [responder qualification workflow](../../../docs/workflows/RESPONDER-QUALIFICATIONS.md).
 
+Account import uses multipart `POST /api/admin/db/account-import/preview` and `/commit`, gated by `DATABASE_MANAGE` and `USERS_MANAGE`. Commit rechecks live permissions and writes the batch and receipt atomically. [Desktop import workflow](../../../../desktop/README.md#import-accounts-from-csv)
+
 Super Admins can grant `INCIDENT_RECORDS_VIEW` during Limited Admin creation or by editing grants. The administrative incident archive and its PDF route require the admin archive grant without responder qualification. Administrator requests through the document PDF route use the same grant; that route also serves patients their own report. Operational history/report routes, pending-report reads, report prefill and filing retain live responder and clinical-tier guards; the community tier may only acknowledge active incidents. Responder prefill returns the filed report ID so the popup can close when someone has already filed it.
 
 ## Handler checklist

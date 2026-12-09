@@ -214,3 +214,17 @@
   align-items: center;
 }
 
+.account-import-body { display: grid; gap: 16px; padding-block: 8px 12px; }
+.account-import-body p { margin: 0 0 8px; }
+.account-import-file { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.account-import-file label, .account-import-fields label { display: grid; min-width: 0; gap: 6px; }
+.account-import-file input { max-width: 100%; }
+.account-import-defaults { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px; }
+.account-import-defaults legend { font-weight: 700; }
+.account-import-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; }
+.account-import-fields :is(input, select) { width: 100%; min-width: 0; }
+.account-import-preview { max-height: 330px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.account-import-preview table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.account-import-preview th, .account-import-preview td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.account-import-preview thead { position: sticky; top: 0; background: var(--surface); }
+.account-import-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }

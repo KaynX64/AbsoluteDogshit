@@ -4,6 +4,7 @@ import { requirePermission, resolveAdminPermissions } from '../../../middleware/
 import { isReadOnlyTable, isSecurityTable, readOnlyMessage, securityTableMessage } from './tablePolicy.js';
 import { registerDatabaseStudioReads } from './reads.js';
 import { registerDatabaseStudioWrites } from './writes.js';
+import { registerAccountImports } from './accountImports.js';
 
 const requireDatabaseAccess = requirePermission('DATABASE_MANAGE');
 
@@ -22,6 +23,7 @@ async function requireWritableTable(req, res, next) {
 
 // Attach Database Studio read and write handlers with their shared access gates.
 export function registerDatabaseStudioRoutes(router, io) {
+  registerAccountImports(router, requireDatabaseAccess);
   registerDatabaseStudioReads(router, requireDatabaseAccess);
   registerDatabaseStudioWrites(router, requireDatabaseAccess, requireWritableTable, io);
 }

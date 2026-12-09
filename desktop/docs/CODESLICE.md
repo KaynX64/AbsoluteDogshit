@@ -13,8 +13,8 @@ See the [desktop architecture guide](../AGENTS.md). Each desktop monolith has it
 | ID | File | LOC | Commit | Map | Role |
 |---|------|-----|--------|-----|------|
 | DT-01 | `desktop/src/features/consultations/DoctorConsole.tsx` | 1563 | working tree | `codeslice/DT-01-DoctorConsole.md` | Doctor/Dentist EMR console: consultation queue, encounters, e-Rx, clearances, dental chart, immunizations |
-| DT-02 | `desktop/src/features/admin/AdminConsole.tsx` | 2316 | working tree | `codeslice/DT-02-AdminConsole.md` | Admin console: account roles, active/archived accounts, staff analytics permissions, profile editor, audit, telemetry, analytics, DB Studio |
-| DT-03 | `desktop/src/features/nurse/NurseConsole.tsx` | 986 | 01d5be3 | `codeslice/DT-03-NurseConsole.md` | Nurse console: live triage queue, expected arrivals, active SOS alerts, station metrics, inventory, and scoped analytics |
+| DT-02 | `desktop/src/features/admin/AdminConsole.tsx` | 2317 | working tree | `codeslice/DT-02-AdminConsole.md` | Admin console: account roles, active/archived accounts, staff analytics permissions, profile editor, audit, telemetry, analytics, DB Studio |
+| DT-03 | `desktop/src/features/nurse/NurseConsole.tsx` | 904 | working tree | `codeslice/DT-03-NurseConsole.md` | Nurse console: live triage queue, expected arrivals, active SOS alerts, station metrics, inventory, and scoped analytics |
 | DT-04 | `desktop/src/features/inventory/InventoryManager.tsx` | 1247 | working tree | `codeslice/DT-04-InventoryManager.md` | Medicine inventory: FEFO catalog/dispense, stock-in, adjust-dispose, alerts, logs, formulary CRUD |
 | DT-05 | `desktop/src/features/appointments/QrIntakeScanner.tsx` | 1264 | working tree | `codeslice/DT-05-QrIntakeScanner.md` | QR intake desk: webcam/file QR verification, ID search, triage vitals, appointment check-in, walk-in tickets; follows active theme |
 | DT-06 | `desktop/src/features/analytics/AnalyticsDashboard.tsx` | 220 | working tree | `codeslice/DT-06-AnalyticsDashboard.md` | Scoped analytics shell and report actions |

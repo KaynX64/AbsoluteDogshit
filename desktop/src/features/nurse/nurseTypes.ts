@@ -38,15 +38,3 @@ export interface ExpectedItem {
   doctor_last_name: string;
   doctor_specialty: string;
 }
-
-export interface ActiveTicket {
-  queue_id: number;
-  queue_number: number;
-  status: string;
-  appointment_id: number | null;
-  ticket_no: string;
-  arrival_time: string;
-  visit_type: string;
-  doctor_name: string;
-}
-

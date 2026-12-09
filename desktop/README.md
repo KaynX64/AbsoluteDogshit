@@ -46,6 +46,8 @@ The Console and layout check use Chromium's hardware acceleration when the works
 
 ## Desktop interaction
 
+In the nurse console, use **Expected** to review today's bookings and **Triage** to check in patients or register walk-ins.
+
 The dedicated responder console shows when each SOS was reported in Philippine time (PHT).
 
 Doctor/Dentist sections use a [compact, contained layout](docs/COMPACT-CLINIC.md). See [consultation documents](docs/CONSULTATION-DOCUMENTS.md) for prescribing, read-only History, and EMR workflows.
@@ -89,6 +91,14 @@ The sign-in screen loads first. The renderer starts loading a single shared staf
 Offline storage opens on the first signed-in account. The first sign-in after upgrading may need to migrate the legacy SQLite database before offline actions become available.
 
 Three alternating packaged runs reduced initial JavaScript from 770 KB to 336 KB and median sign-in form paint from 731 ms to 675 ms; timings varied.
+
+### Import accounts from CSV
+
+In **Database Studio → Import accounts**, download the CSV template, fill it out, and choose the completed UTF-8 file. Each row supplies the name, email and any required student or faculty number or PRC license. Preserve leading zeros in institutional identifiers when editing the file.
+
+Set batch defaults for blank role, status and applicable profile fields, then choose **Preview import**. Use the preview page controls to review resolved accounts and row errors in large files. Correct errors and preview again. A successful confirmation creates the entire batch and shows the initial passwords for download. The list is available until the success dialog closes. If the list is lost, use the password reset action in **Users & roles**.
+
+Import requires both Database Studio and account management access. Only a Super Admin can import administrator accounts. Imported administrators follow their CSV or batch status and start without grants. A Super Admin can assign grants in **Users & roles**.
 
 ## Offline storage
 

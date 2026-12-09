@@ -4,17 +4,19 @@
 
 ## DT-03 · desktop/src/features/nurse/NurseConsole.tsx
 
+Anchor commit: `f2df80b` (base for working-tree ranges).
+
 Presentation: `ExpectedArrivals.tsx`, `SosBand.tsx`, `nursePresentation.tsx`.
 
 | # | Lines | Anchor | Entry point |
 |---|---|---|---|
-| 1 | 2-93 | — | Imports and declarations |
-| 2 | 94-150 | export default function | export default function |
-| 3 | 151-185 | const fetchLiveQueue | const fetchLiveQueue |
-| 4 | 186-258 | const updateSosStatus | const updateSosStatus |
-| 5 | 259-371 | const fetchExpected | Expected arrivals and no-show refresh signals |
-| 6 | 372-397 | const openCheckInConfirm | const openCheckInConfirm |
-| 7 | 398-494 | const executeCheckInExpected | const executeCheckInExpected |
-| 8 | 495-632 | <SosBand | <SosBand |
-| 9 | 633-763 | <ExpectedArrivals | <ExpectedArrivals |
-| 10 | 764-983 | <QrIntakeScanner | <QrIntakeScanner |
+| 1 | 1-93 | — | Imports and declarations |
+| 2 | 94-140 | export default function | Console state and heartbeat |
+| 3 | 141-175 | const fetchLiveQueue | Live queue and SOS reads |
+| 4 | 176-248 | const updateSosStatus | SOS updates, inventory and no-show counts |
+| 5 | 249-332 | const fetchExpected | Expected arrivals and realtime refresh |
+| 6 | 333-359 | const callNextPatient | Call the next triage patient |
+| 7 | 360-415 | const waiting | Derived queue and booking metrics |
+| 8 | 416-552 | <SosBand | Shared SOS and notice UI, inventory and analytics views |
+| 9 | 553-576 | <ExpectedArrivals | Today's bookings list |
+| 10 | 577-904 | <QrIntakeScanner | Triage, patient intake and live queue |
