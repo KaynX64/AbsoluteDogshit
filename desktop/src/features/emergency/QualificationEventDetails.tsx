@@ -19,6 +19,7 @@ const titles: Record<string, string> = {
   needs_information: 'More information requested', training_required: 'Further training required',
   approve: 'Application approved', reject: 'Application not approved', suspended: 'Appointment suspended', revoked: 'Appointment revoked',
   synthetic_demo_submitted: 'Demo application submitted', synthetic_demo_approved: 'Demo application approved',
+  staff_assigned_at_creation: 'Responder appointment assigned at account creation',
 };
 export const qualificationEventTitle = (action: string) => titles[action.toLowerCase()] || readable(action.toLowerCase());
 

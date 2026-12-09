@@ -4,13 +4,17 @@
 
 The dashboard serves snapshots at most five seconds old. `X-Analytics-As-Of` marks source time. A missing fresh snapshot returns HTTP 503 after a bounded wait. Encounter and SOS graphs use 14 MySQL calendar days. Today is partial. `emergencyMetrics.timedClosures` separates zero-second closures from no sample. Empty diagnosis and department results are arrays.
 
-Live grants gate all analytics routes. Mixed-role admins use admin grants. Doctors and dentists get Operations, Clinical, Dispensing and Export. Nurses get Operations, Surveillance, Pharmacy and Export. Clinical includes Surveillance. Pharmacy includes Dispensing. Diagnosis ranks require Clinical, stock alerts and reorder ranks require Pharmacy, and department details require Operations. Export needs an eligible section and covers both downloads and print. Super Admins manage staff scopes at GET/PUT `/api/admin/users/:id/analytics-permissions`. Null inherits staff defaults, an explicit list replaces them, and an empty list denies analytics.
+Analytics uses live grants. Admin grants take precedence. Admin Clinical includes Surveillance and Pharmacy includes Dispensing. Super Admins manage [staff scope overrides](../../analytics/staffPermissions.js) at GET/PUT `/api/admin/users/:id/analytics-permissions`.
+
+Excel and PDF support [category and period filters](../../analytics/reportFilters.js). Custom periods use inclusive `YYYY-MM-DD..YYYY-MM-DD` on the MySQL calendar. Headcount, risk profiles, and stock show current values.
 
 Use `rg -n '<route path>' server/src/routes/<area>` to locate a handler. Feature registrars attach to the same router in the order set by `index.js`. Admin applies authentication and the ADMIN role gate before registering its routes. The server-policy router applies its own Super Admin gate.
 
 The admin directory lists archived accounts with `GET /users?archived=true`. Its audited soft archive retains clinical and audit history and blocks self-archive and archiving the last active Super Admin. The advanced health-profile editor reads `GET /users/:id/health-profile` and saves through `PUT /users/:id`. The retired flag endpoint requires `RESPONDERS_MANAGE` and returns HTTP 409. Review applications and manage appointments through the [responder qualification workflow](../../../docs/workflows/RESPONDER-QUALIFICATIONS.md).
 
-Account import uses multipart `POST /api/admin/db/account-import/preview` and `/commit`, gated by `DATABASE_MANAGE` and `USERS_MANAGE`. Commit rechecks live permissions and writes the batch and receipt atomically. [Desktop import workflow](../../../../desktop/README.md#import-accounts-from-csv)
+`POST /api/admin/users` assigns a staff responder appointment automatically for Emergency Responder accounts and optionally for Doctor, Dentist and Nurse accounts through `is_qualified_responder`. Assignment requires `USERS_MANAGE` and `RESPONDERS_MANAGE` and commits with account creation. New response staff require a live appointment even during staged legacy delivery.
+
+Account import uses multipart `POST /api/admin/db/account-import/preview` and `/commit`, gated by `DATABASE_MANAGE` and `USERS_MANAGE`. Commit rechecks live permissions and writes the batch and receipt atomically. Imported response staff need a clinic-approved appointment before they can receive alerts. [Desktop import workflow](../../../../desktop/README.md#import-accounts-from-csv)
 
 `GET /api/admin/db/account-import/batches` lists completed imports. `POST /api/admin/db/account-import/batches/:importerId/:batchId/undo` locks the receipt, verifies its membership from the original audit entries and soft-archives that batch in one transaction. The same grants apply. Limited Admins see their own imports. Super Admins can undo other imports and archive administrator accounts. Self-archive is blocked. The receipt remains available for idempotent undo retries.
 

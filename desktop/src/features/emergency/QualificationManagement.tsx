@@ -39,7 +39,7 @@ export default function QualificationManagement({ actor, reviewers, enforced, bu
         </section>}
         {actor.admin && !enforced && <section className="qualification-section"><h3>Reviewed roster</h3><p>Enable the reviewed roster only after the operational staff appointments are approved.</p>
           <button disabled={busy} onClick={async () => {
-            if (await confirmAction('Enable reviewed roster', 'All SOS access will require an active clinic-approved appointment. Unapproved accounts will lose responder access. At least one approved response staff appointment is required.'))
+            if (await confirmAction('Enable reviewed roster', 'All SOS access will require an active responder appointment. Accounts without one will lose responder access. At least one active response staff appointment is required.'))
               void run(() => api('/enable', 'POST', {}), 'Reviewed roster enabled.');
           }}>Enable reviewed roster</button>
         </section>}

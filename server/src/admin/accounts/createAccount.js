@@ -1,3 +1,4 @@
+import { RESPONSE_STAFF_ROLES } from '../../emergency/qualificationPolicy.js';
 import { fail } from '../../utils/httpError.js';
 import { evaluatePasswordStrength } from '../../utils/passwordPolicy.js';
 
@@ -54,11 +55,12 @@ export function newAccountProfile(account) {
 }
 
 export async function insertNewAccount(connection, account, roleId, passwordHash, profile) {
-  const { email, first_name, last_name, phone, is_active = true } = account;
+  const { email, first_name, last_name, phone, is_active = true, role_code } = account;
   const [result] = await connection.query(
-    `INSERT INTO USERS (email, password_hash, first_name, last_name, phone, is_active)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [email.trim(), passwordHash, first_name.trim(), last_name.trim(), phone ? String(phone).trim() : null, is_active ? 1 : 0],
+    `INSERT INTO USERS (email, password_hash, first_name, last_name, phone, is_active, requires_responder_appointment)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [email.trim(), passwordHash, first_name.trim(), last_name.trim(), phone ? String(phone).trim() : null,
+      is_active ? 1 : 0, RESPONSE_STAFF_ROLES.includes(role_code) ? 1 : 0],
   );
   const userId = result.insertId;
   await connection.query('INSERT INTO USER_ROLES (user_id, role_id) VALUES (?, ?)', [userId, roleId]);

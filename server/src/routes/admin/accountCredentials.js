@@ -8,6 +8,9 @@ import { logAudit } from '../../utils/auditLogger.js';
 import { evaluatePasswordStrength } from '../../utils/passwordPolicy.js';
 import bcrypt from 'bcryptjs';
 import { validatePermissionCodes, setAdminPermissionGrants } from '../../admin/accounts/permissions.js';
+import { RESPONSE_STAFF_ROLES } from '../../emergency/qualificationPolicy.js';
+import { assignNewStaffResponder } from '../../emergency/qualificationService.js';
+import { fail } from '../../utils/httpError.js';
 
 // Mount account creation and administrator password reset handlers.
 export function registerAccountCredentialRoutes(router, io) {
@@ -91,6 +94,7 @@ export function registerAccountCredentialRoutes(router, io) {
   router.post('/users', requirePermission('USERS_MANAGE'), async (req, res) => {
     const {
       first_name, last_name, email, password, is_active = true, admin_permissions, health_profile,
+      is_qualified_responder,
     } = req.body;
     const role_code = typeof req.body.role_code === 'string' ? req.body.role_code.trim().toUpperCase() : '';
     const account = { ...req.body, role_code };
@@ -105,6 +109,16 @@ export function registerAccountCredentialRoutes(router, io) {
     if (String(password).length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
     }
+
+    const isResponseStaff = RESPONSE_STAFF_ROLES.includes(role_code);
+    const isEmergencyResponder = role_code === 'EMERGENCY_RESPONDER';
+    if (is_qualified_responder !== undefined && typeof is_qualified_responder !== 'boolean') {
+      return res.status(400).json({ error: 'is_qualified_responder must be true or false.' });
+    }
+    if (is_qualified_responder && !isResponseStaff) {
+      return res.status(400).json({ error: 'Only response staff can be assigned responder access during account creation.' });
+    }
+    const assignResponder = isEmergencyResponder || is_qualified_responder === true;
 
     // ── Server-side password policy (aligned with PUT /api/auth/change-password) ──
     // Admin-created accounts previously only needed 8 characters, while a
@@ -156,6 +170,13 @@ export function registerAccountCredentialRoutes(router, io) {
     try {
       await connection.beginTransaction();
 
+      if (assignResponder) {
+        const { isSuper, codes } = await resolveAdminPermissions(req.user.user_id, connection);
+        if (!isSuper && !codes.includes('RESPONDERS_MANAGE')) {
+          throw fail('Assigning responder access requires the RESPONDERS_MANAGE permission.', 403);
+        }
+      }
+
       // Email uniqueness check
       const [existingEmail] = await connection.query(
         'SELECT user_id FROM USERS WHERE email = ? AND deleted_at IS NULL',
@@ -173,6 +194,11 @@ export function registerAccountCredentialRoutes(router, io) {
       const roleId = roleRows[0].role_id;
 
       const passwordHash = await bcrypt.hash(String(password), 10);
+
+      if (assignResponder) {
+        // Lock in the same order as roster cutover and the qualification worker.
+        await connection.query('SELECT settings_id FROM RESPONDER_QUALIFICATION_SETTINGS WHERE settings_id=1 FOR UPDATE');
+      }
       const newUserId = await insertNewAccount(connection, account, roleId, passwordHash, profile);
 
       if (health_profile !== undefined && Object.values(health_profile).some(/* Check whether any submitted health profile field has text to save. */ value => value?.trim())) {
@@ -192,6 +218,12 @@ export function registerAccountCredentialRoutes(router, io) {
         await setAdminPermissionGrants(connection, newUserId, codes, req.user.user_id);
       }
 
+      if (assignResponder) {
+        await assignNewStaffResponder(connection, {
+          userId: newUserId, actorId: req.user.user_id, role: role_code, active: Boolean(is_active),
+        });
+      }
+
       // R.A. 10173 cryptographic audit trail
       // NOTE: never log the plaintext password
       await logAudit(connection, {
@@ -207,6 +239,7 @@ export function registerAccountCredentialRoutes(router, io) {
           last_name: last_name.trim(),
           role_code,
           is_active: Boolean(is_active),
+          ...(isResponseStaff ? { responder_appointment_assigned: assignResponder } : {}),
           ...(role_code === 'ADMIN' ? { admin_permissions: admin_permissions || null } : {}),
         },
         ipAddress: req.ip,

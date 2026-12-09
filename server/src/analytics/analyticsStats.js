@@ -46,14 +46,17 @@ export async function countDiagnoses(queryFn, { batchSize = BATCH_SIZE, maxDisti
   return (await scanEncounterAnalytics(queryFn, { batchSize, maxDistinct })).diagnoses;
 }
 
-export async function scanEncounterAnalytics(queryFn, { batchSize = BATCH_SIZE, maxDistinct = MAX_DISTINCT, surveillance = false } = {}) {
+export async function scanEncounterAnalytics(queryFn, {
+  batchSize = BATCH_SIZE, maxDistinct = MAX_DISTINCT, surveillance = false, includeDiagnoses = true, range,
+} = {}) {
   const counts = new Map();
   const fluStats = { cases_past_7_days: 0, cases_prev_7_days: 0 };
+  let periodCases = 0;
   let lastId = 0;
 
   for (;;) {
     const [rows] = await queryFn(
-      `SELECT emr_id, diagnosis${surveillance ? `, CASE
+      `SELECT emr_id, diagnosis${surveillance && !range ? `, CASE
           WHEN encounter_date BETWEEN NOW() - INTERVAL 7 DAY AND NOW() THEN 1
           WHEN encounter_date >= NOW() - INTERVAL 14 DAY AND encounter_date < NOW() - INTERVAL 7 DAY THEN 2
           ELSE 0 END AS flu_period` : ''}
@@ -61,17 +64,20 @@ export async function scanEncounterAnalytics(queryFn, { batchSize = BATCH_SIZE, 
         WHERE emr_id > ?
           AND diagnosis IS NOT NULL AND diagnosis != ''
           AND deleted_at IS NULL
+          ${range ? 'AND encounter_date >= ? AND encounter_date < ?' : ''}
         ORDER BY emr_id ASC
         LIMIT ?`,
-      [lastId, batchSize]
+      [lastId, ...(range ? [range.start, range.end] : []), batchSize]
     );
     if (rows.length === 0) break;
 
     for (const row of rows) {
       let plain = decrypt(row.diagnosis);
-      if (row.flu_period && /flu|respiratory|fever|cough/i.test(plain || '')) {
-        fluStats[row.flu_period === 1 ? 'cases_past_7_days' : 'cases_prev_7_days']++;
+      if (surveillance && (range || row.flu_period) && /flu|respiratory|fever|cough/i.test(plain || '')) {
+        if (range) periodCases++;
+        else fluStats[row.flu_period === 1 ? 'cases_past_7_days' : 'cases_prev_7_days']++;
       }
+      if (!includeDiagnoses) continue;
       if (plain === DECRYPT_FAILED) plain = UNREADABLE_LABEL;
       else plain = (plain || '').trim() || DEFAULT_DIAGNOSIS;
       counts.set(plain, (counts.get(plain) || 0) + 1);
@@ -88,7 +94,7 @@ export async function scanEncounterAnalytics(queryFn, { batchSize = BATCH_SIZE, 
     // Rank by count and use diagnosis text to break ties.
     .sort((a, b) => b.count - a.count || a.diagnosis.localeCompare(b.diagnosis))
     .slice(0, maxDistinct);
-  return { diagnoses, fluStats };
+  return { diagnoses, fluStats, periodCases };
 }
 
 /**
@@ -174,6 +180,9 @@ const DIAG_KEY = 'analytics:diagnosis-counts:v1';
 const RISK_KEY = 'analytics:risk-groups:v1';
 // Run an aggregate query through the shared connection pool.
 const runQuery = (sql, params) => pool.query(sql, params);
+
+export const getPeriodEncounters = (range, { includeDiagnoses, surveillance }) =>
+  scanEncounterAnalytics(runQuery, { range, includeDiagnoses, surveillance });
 
 /** Full sorted diagnosis list (max 500). Callers slice what they need. */
 export const getDiagnosisCounts = () => cached(DIAG_KEY, /* Compute the diagnosis ranking after a cache miss. */ () => countDiagnoses(runQuery));

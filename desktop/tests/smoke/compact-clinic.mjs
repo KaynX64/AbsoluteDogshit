@@ -141,6 +141,10 @@ try {
         importUndone = true;
         return Response.json({ replayed: false });
       }
+      if (path.endsWith('/admin/users') && options?.method === 'POST') {
+        smoke.state.createdAccount = JSON.parse(options.body);
+        return Response.json({ userId: 31 }, { status: 201 });
+      }
       if (path.endsWith('/admin/users')) return Response.json(many(id => ({
         id, name: 'Fixture user ' + id, email: 'user' + id + '@example.invalid',
         role: ['STUDENT', 'DOCTOR', 'DENTIST', 'NURSE', 'FACULTY', 'NON_TEACHING', 'EMERGENCY_RESPONDER', 'ADMIN'][id % 8],
@@ -148,7 +152,7 @@ try {
         archived_at: searchParams.get('archived') === 'true' ? new Date(Date.now() - (id + 0.5) * 86_400_000).toISOString() : null,
         is_qualified_responder: id % 2 === 0, admin_archetype: id % 8 === 7 ? 'super' : null,
       })));
-      if (path.endsWith('/admin/permissions')) return Response.json({ caller: { is_super: true, codes: [] }, permissions: [
+      if (path.endsWith('/admin/permissions')) return Response.json({ caller: smoke.state.accountCaller || { is_super: true, codes: [] }, permissions: [
         'Manage user accounts', 'View audit & PHI logs', 'View system health', 'Data retention governance',
         'Manage qualified responders', 'View analytics', 'View clinic operations', 'View clinical analytics',
         'View pharmacy analytics', 'View campus headcount', 'View incident records', 'Export and print analytics', 'Use server Terminal', 'Database Studio',
@@ -456,6 +460,37 @@ try {
   await wait("[...document.querySelectorAll('.sb-item')].some(item => item.textContent.includes('Health analytics'))");
   await run("smoke.click('Health analytics', '.sb-item')");
   await wait(`document.querySelector('${roleTable} summary') && !document.querySelector('#desktop-workspace').getAnimations({ subtree: true }).length`);
+  await run("smoke.click('Export', '.an-controls button')");
+  await wait("document.querySelector('.an-export-dialog[open]')");
+  const exportOptions = await run(`[...document.querySelectorAll('.an-export-dialog select')]
+    .map(select => [...select.options].map(option => option.textContent))`);
+  assert.deepEqual(exportOptions, [
+    ['All categories', 'Clinic Operations', 'Campus Headcount'],
+    ['Custom date range', 'Default reporting periods', 'By day', 'By month', 'By year'],
+  ]);
+  await run(`const exportDialog = document.querySelector('.an-export-dialog');
+    const [category] = exportDialog.querySelectorAll('select');
+    const startDate = exportDialog.querySelector('[name=startDate]');
+    const endDate = exportDialog.querySelector('[name=endDate]');
+    smoke.fill(category, 'operations');
+    smoke.fill(startDate, '2026-12-28');
+    smoke.fill(endDate, '2026-12-27');`);
+  await wait("exportDialog.querySelector('.dialog-error')?.textContent.includes('End date must be on or after the start date.')");
+  assert.equal(await run("Array.from(exportDialog.querySelectorAll('[type=submit]')).every(button => button.disabled)"), true);
+  await run(`smoke.fill(endDate, '2027-01-06');
+    const fetchBeforeExport = window.fetch;
+    window.fetch = async (input, options) => {
+      const url = new URL(input.url ?? input, location.href);
+      if (!url.pathname.includes('/analytics/export/')) return fetchBeforeExport(input, options);
+      window.fetch = fetchBeforeExport;
+      smoke.requestedReport = url.pathname + url.search;
+      return Response.json({ error: 'Fixture download failure' }, { status: 500 });
+    };`);
+  await wait("exportDialog.querySelector('[value=pdf]:enabled')");
+  await run("smoke.click('Download PDF', '.an-export-dialog button')");
+  await wait("smoke.requestedReport && document.querySelector('.an-freshness').textContent.includes('Could not prepare the report')");
+  assert.equal(await run('smoke.requestedReport'), '/api/analytics/export/pdf?category=operations&period=2026-12-28..2027-01-06');
+  assert.equal(await run("document.activeElement === document.querySelector('.an-controls button[aria-haspopup=dialog]')"), true);
   await run(`smoke.click('View data', '${roleTable} summary')`);
   await wait(`document.querySelector('${roleTable}[open] tbody tr:last-child')`);
   const analyticsScroll = await run(`(() => {

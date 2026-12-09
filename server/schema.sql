@@ -91,8 +91,8 @@ CREATE TABLE `USERS` (
   `phone` VARCHAR(20) NULL,
   `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
   -- Qualified Responder: role-independent flag. ADDITIVE to the role-based
-  -- SOS audience — EMERGENCY_RESPONDER/NURSE/DOCTOR/ADMIN keep receiving
-  -- alerts with the flag off; role changes never touch these columns.
+  -- Existing accounts may retain staged legacy SOS access until roster cutover.
+  `requires_responder_appointment` BOOLEAN NOT NULL DEFAULT FALSE,
   `is_qualified_responder` TINYINT(1) NOT NULL DEFAULT 0,
   `qualified_responder_since` TIMESTAMP NULL DEFAULT NULL,
   `qualified_responder_note` VARCHAR(150) NULL,
@@ -704,7 +704,7 @@ INSERT INTO `ADMIN_PERMISSIONS` (`code`, `name`, `description`, `sort_order`) VA
 ('AUDIT_VIEW',        'View audit & PHI logs',     'Read-only access to the audit ledger and PHI access log', 20),
 ('TELEMETRY_VIEW',    'View system health',        'Service telemetry, uptime and health metrics',          30),
 ('RETENTION_MANAGE',  'Data retention governance', 'Retention status and statutory R.A. 10173 sweeps',       40),
-('RESPONDERS_MANAGE', 'Manage qualified responders', 'Label any account a Qualified Responder: SOS alarms on any role, tiered alert payloads (reduced medical detail for non-clinical responders). Grant together with USERS_MANAGE — the toggle lives in the Users tab.', 45),
+('RESPONDERS_MANAGE', 'Manage qualified responders', 'Assign responder appointments when creating staff accounts (with Manage user accounts), designate reviewers, manage the reviewed roster, and suspend or revoke appointments.', 45),
 ('ANALYTICS_VIEW',    'View analytics',            'Epidemiological analytics and campus health reports',   50),
 ('ANALYTICS_OPERATIONS', 'View clinic operations', 'Appointments, encounter volumes, department visits and SOS activity.', 51),
 ('ANALYTICS_CLINICAL', 'View clinical analytics', 'Diagnosis counts, respiratory surveillance and health-risk aggregates.', 52),
@@ -731,7 +731,7 @@ CREATE TABLE IF NOT EXISTS RESPONDER_QUALIFICATION_SETTINGS (
 
 CREATE TABLE IF NOT EXISTS RESPONDER_APPLICATIONS (
  application_id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL,
- source ENUM('self','nomination','legacy') NOT NULL DEFAULT 'self',
+ source ENUM('self','nomination','legacy','staff_assignment') NOT NULL DEFAULT 'self',
  application_type ENUM('initial','renewal') NOT NULL DEFAULT 'initial',
  status ENUM('draft','submitted','under_review','needs_information','training_required','approved','rejected','withdrawn') NOT NULL DEFAULT 'draft',
  requested_level ENUM('community','staff') NOT NULL DEFAULT 'community',

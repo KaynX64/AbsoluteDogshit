@@ -3,7 +3,7 @@
 import { pool } from '../db/pool.js';
 
 // Count consultations by patient department with an optional result limit.
-export async function listConsultationsByDepartment({ fallback = 'General Walk-in', limit, database = pool } = {}) {
+export async function listConsultationsByDepartment({ fallback = 'General Walk-in', limit, database = pool, range } = {}) {
   const [rows] = await database.query(
     `SELECT department, COUNT(*) AS count
      FROM (
@@ -12,10 +12,11 @@ export async function listConsultationsByDepartment({ fallback = 'General Walk-i
        LEFT JOIN STUDENT_PROFILES sp ON a.patient_user_id = sp.user_id
        LEFT JOIN FACULTY_PROFILES fp ON a.patient_user_id = fp.user_id
        WHERE a.status = 'completed' AND a.deleted_at IS NULL
+         ${range ? 'AND a.date_time >= ? AND a.date_time < ?' : ''}
      ) AS consultations
      GROUP BY department
      ORDER BY count DESC, department ASC${limit === undefined ? '' : ' LIMIT ?'}`,
-    limit === undefined ? [fallback] : [fallback, limit],
+    [fallback, ...(range ? [range.start, range.end] : []), ...(limit === undefined ? [] : [limit])],
   );
   return rows;
 }

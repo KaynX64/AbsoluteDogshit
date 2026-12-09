@@ -592,6 +592,103 @@ async function readPdfText(response) {
   }).join('');
 }
 
+test('analytics downloads combine calendar periods with authorized categories', async t => {
+  let expectedLoader;
+  let expectedBounds;
+  let categoryReads = 0;
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('SELECT is_active, deleted_at')) return [[{ is_active: 1, deleted_at: null }]];
+    if (sql.includes('AS permission_code')) return [[{ role_code: 'DOCTOR' }]];
+    categoryReads++;
+    switch (expectedLoader) {
+      case 'pharmacy':
+        assert.match(sql, /p\.issued_at < w\.ends_at/);
+        assert.match(sql, /l\.created_at < w\.ends_at/);
+        assert.doesNotMatch(sql, /AS reorder_rank/);
+        assert.deepEqual(params, [...expectedBounds, 6]);
+        return [[{
+          usage_rank: 1, name: 'Fixture medicine', quantity_prescribed: 2, quantity_dispensed: 2,
+          quantity_returned: 0, net_dispensed: 2, availability: 'IN_STOCK',
+        }]];
+      case 'operations':
+        assert.match(sql, /a\.date_time >= \? AND a\.date_time < \?/);
+        assert.deepEqual(params, ['General Walk-in', ...expectedBounds, 6]);
+        return [[{ department: 'Fixture department', count: 4 }]];
+      case 'clinical':
+        assert.match(sql, /encounter_date >= \? AND encounter_date < \?/);
+        assert.deepEqual(params.slice(0, 3), [0, '2024-01-01', '2025-01-01']);
+        return [[{ emr_id: 1, diagnosis: 'Fixture diagnosis' }]];
+      case 'campus':
+        if (sql.includes('SELECT profile_id, chronic_conditions')) return [[]];
+        assert.match(sql, /encounter_date >= \? AND encounter_date < \?/);
+        assert.deepEqual(params.slice(0, 3), [0, '2024-02-01', '2024-03-01']);
+        return [[{ emr_id: 1, diagnosis: 'Fixture cough' }, { emr_id: 2, diagnosis: 'Fixture sprain' }]];
+      default:
+        assert.fail('Invalid or forbidden report must stop before loading report data.');
+    }
+  });
+  const analytics = path => request('/api/analytics/export/' + path, { roles: ['DOCTOR'] });
+  for (const path of ['excel?period=2023-02-29', 'pdf?period=2024-13', 'pdf?period=2024&period=2025', 'excel?category=unknown']) {
+    assert.equal((await analytics(path)).status, 400, path);
+  }
+  for (const period of ['2024-03-02..2024-03-01', '2023-02-29..2023-03-01', '2024-01..2024-02-01', '2024-01-01..']) {
+    assert.equal((await analytics('excel?period=' + period)).status, 400, period);
+  }
+  assert.equal((await analytics('pdf?category=headcount&period=2024-01-01..2024-02-01')).status, 403);
+  assert.equal(categoryReads, 0);
+
+  expectedLoader = 'pharmacy';
+  expectedBounds = ['2024-02-29', '2024-03-01'];
+  const excel = await analytics('excel?category=pharmacy&period=2024-02-29');
+  assert.equal(excel.status, 200);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await excel.arrayBuffer());
+  assert.deepEqual(workbook.worksheets.map(sheet => sheet.name), ['Report Details', 'Formulary Dispensing']);
+  assert.match(workbook.getWorksheet('Report Details').getCell('A3').text, /2024-02-29/);
+  assert.equal(workbook.getWorksheet('Formulary Dispensing').getCell('A2').text, 'Fixture medicine');
+  const sameDay = await analytics('excel?category=pharmacy&period=2024-02-29..2024-02-29');
+  assert.equal(sameDay.status, 200);
+  await sameDay.arrayBuffer();
+
+  expectedBounds = ['2024-02-27', '2024-03-01'];
+  const rangeExcel = await analytics('excel?category=pharmacy&period=2024-02-27..2024-02-29');
+  assert.equal(rangeExcel.status, 200);
+  const rangeWorkbook = new ExcelJS.Workbook();
+  await rangeWorkbook.xlsx.load(await rangeExcel.arrayBuffer());
+  assert.deepEqual(rangeWorkbook.worksheets.map(sheet => sheet.name), ['Report Details', 'Formulary Dispensing']);
+  assert.match(rangeWorkbook.getWorksheet('Report Details').getCell('A3').text, /2024-02-27 to 2024-02-29/);
+
+  expectedLoader = 'operations';
+  expectedBounds = ['2024-12-01', '2025-01-01'];
+  const operations = await analytics('pdf?category=operations&period=2024-12');
+  assert.equal(operations.status, 200);
+  const operationsText = await readPdfText(operations);
+  assert.match(operationsText, /Activity period: 2024-12/);
+  assert.match(operationsText, /Fixture department/);
+  assert.doesNotMatch(operationsText, /DIAGNOSES|PHARMACY|SURVEILLANCE/);
+  expectedBounds = ['2024-12-28', '2025-01-04'];
+  const rangePdf = await analytics('pdf?category=operations&period=2024-12-28..2025-01-03');
+  assert.equal(rangePdf.status, 200);
+  const rangeText = await readPdfText(rangePdf);
+  assert.match(rangeText, /2024-12-28 to 2025-01-03/);
+  assert.match(rangeText, /Fixture department/);
+  assert.doesNotMatch(rangeText, /DIAGNOSES|PHARMACY|SURVEILLANCE/);
+
+  expectedLoader = 'clinical';
+  const clinical = await analytics('pdf?category=clinical&period=2024');
+  assert.equal(clinical.status, 200);
+  const clinicalText = await readPdfText(clinical);
+  assert.match(clinicalText, /Fixture diagnosis/);
+  assert.doesNotMatch(clinicalText, /DEPARTMENT|SURVEILLANCE|PHARMACY/);
+
+  expectedLoader = 'campus';
+  const campus = await analytics('pdf?category=campus&period=2024-02');
+  assert.equal(campus.status, 200);
+  const campusText = await readPdfText(campus);
+  assert.match(campusText, /RESPIRATORY SURVEILLANCE[\s\S]*2024-02: 1/);
+  assert.doesNotMatch(campusText, /Fixture cough|DIAGNOSES|Last 7 days/);
+});
+
 // Verify that analytics report permissions map staff and Super Admin roles independently of the dashboard.
 test('analytics report permissions map staff and Super Admin roles independently of the dashboard', async t => {
   let codes = [];
@@ -1056,10 +1153,10 @@ test('CSV import uses email passwords for patients and generates passwords for s
     if (sql.includes('JSON_TABLE') || sql.startsWith('SELECT preview_token') || sql.includes('is_qualified_responder')) return [[]];
     if (sql.includes('FROM USERS WHERE email')) return [[users.get(params[0])].filter(Boolean)];
     if (sql.startsWith('INSERT INTO USERS')) {
-      const [email, password_hash, first_name, last_name] = params;
+      const [email, password_hash, first_name, last_name, , , requires_responder_appointment] = params;
       const user_id = 100 + users.size;
       users.set(email.toLowerCase(), { user_id, email, password_hash, first_name, last_name,
-        is_active: 1, deleted_at: null, session_version: 1 });
+        is_active: 1, deleted_at: null, session_version: 1, requires_responder_appointment });
       return [{ insertId: user_id }];
     }
     if (sql.includes('FROM AUDIT_CHAIN_STATE')) return [[{ last_entry_hash: '0'.repeat(64) }]];
@@ -1085,6 +1182,7 @@ test('CSV import uses email passwords for patients and generates passwords for s
   const [shortPatient, longPatient, nurse, admin] = result.credentials;
   assert.deepEqual([shortPatient, longPatient], patientEmails.map(email => ({ email, password: email })));
   assert.deepEqual([nurse.email, admin.email], staffEmails);
+  assert.deepEqual([...users.values()].map(user => user.requires_responder_appointment), [0, 0, 1, 0]);
   assert.notEqual(nurse.password, admin.password);
   for (const { email, password } of [nurse, admin]) {
     assert.notEqual(email, password);

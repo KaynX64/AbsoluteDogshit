@@ -112,5 +112,35 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
   await run("document.querySelector('.admin-password-reset').scrollIntoView({ block: 'center' })");
   await screenshot('account-password-requirements');
   await run("smoke.click('Close', 'dialog button')");
+
+  const form = { role: "document.getElementById('create-user-role')", toggle: "document.querySelector('.admin-create-user-dialog .admin-responder-card [role=switch]')" };
+  const selectRole = role => run(`smoke.fill(${form.role}, ${JSON.stringify(role)})`);
+  await run("smoke.click('Add account', '.admin-account-counts button')");
+  await wait(`${form.role}?.querySelector('[value=EMERGENCY_RESPONDER]:enabled')`);
+  await selectRole('EMERGENCY_RESPONDER');
+  await wait("document.querySelector('.admin-create-user-dialog .admin-responder-card')?.textContent.includes('assigned automatically')");
+  assert.equal(await run(`Boolean(${form.toggle})`), false);
+  for (const role of ['DOCTOR', 'NURSE', 'DENTIST']) {
+    await selectRole(role);
+    await wait(`${form.toggle}?.getAttribute('aria-checked') === 'false'`);
+    await run(`${form.toggle}.click()`);
+    await wait(`${form.toggle}?.getAttribute('aria-checked') === 'true'`);
+  }
+  await run(`for (const [label, value] of [['First name', 'Fixture'], ['Last name', 'Dentist'],
+      ['Institutional email', 'dentist@example.invalid'], ['PRC / staff ID', 'SYNTHETIC-PRC']]) {
+    smoke.fill([...document.querySelectorAll('.admin-create-user__body label')].find(item => item.textContent === label).parentElement.querySelector('input'), value);
+  }`);
+  await run(`${form.toggle}.scrollIntoView({block:'center'})`);
+  await screenshot('create-account-qualified-responder');
+  await run("document.querySelector('.admin-create-user__footer [type=submit]').click()");
+  await wait("smoke.state.createdAccount?.role_code === 'DENTIST' && !document.querySelector('dialog[open]')");
+  assert.equal(await run('smoke.state.createdAccount.is_qualified_responder'), true);
+
+  await run("smoke.state.accountCaller = { is_super: false, codes: ['USERS_MANAGE'] }; smoke.click('Add account', '.admin-account-counts button')");
+  await wait(`${form.role}?.querySelector('[value=ADMIN]:disabled')`);
+  assert.equal(await run(`${form.role}.querySelector('[value=EMERGENCY_RESPONDER]').disabled`), true);
+  await selectRole('NURSE');
+  await wait(`${form.toggle}?.disabled && ${form.toggle}.getAttribute('aria-checked') === 'false'`);
+  await run("smoke.click('Close', 'dialog button'); delete smoke.state.accountCaller");
   console.log('Account layout checks passed: compact headings, filters, both lists, role/status/responder filtering, sorting, search, help and narrow fallback.');
 }

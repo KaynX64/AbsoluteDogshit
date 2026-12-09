@@ -3,33 +3,33 @@
 Desktop component slice map · [index](../CODESLICE.md) · base commit `93b4172` · check from repo root: `python3 scripts/verify_codeslice.py desktop/docs/codeslice .`
 
 ## DT-10 · desktop/src/features/admin/CreateUserModal.tsx
-**LOC:** 716 · **Anchor commit:** `7233f1e` plus working-tree changes · **Role:** Admin create-user modal: role-specific fields, super/limited admin archetypes, permission codes, qualification workflow pointer
+**LOC:** 746 · **Anchor commit:** `7233f1e` plus working-tree changes · **Role:** Admin create-user modal for role-specific fields, staff responder assignment and administrator grants
 **Mounted by:** AdminConsole (users tab)
-**API surface:** GET /api/admin/permissions (L143), POST /api/admin/users (L218)
+**API surface:** GET /api/admin/permissions (L140), POST /api/admin/users (L225)
 **Socket events:** none
-**State / key fields:** identity: firstName, lastName, email, phone, password, showPassword, isActive, roleCode · role-specific: studentNo/course/yearLevel, facultyNo, employeeNo, licenseNo, adminNo, specialty/department/position · campus: healthProfile · admin: adminArchetype(super/limited), adminPerms, permCatalog, callerIsSuper, callerPermCodes · ui: isSaving, feedback
+**State / key fields:** identity: firstName, lastName, email, phone, password, showPassword, isActive, roleCode · role-specific: studentNo/course/yearLevel, facultyNo, employeeNo, licenseNo, adminNo, specialty/department/position · campus: healthProfile · admin: adminArchetype(super/limited), adminPerms, permCatalog, callerIsSuper, callerPermCodes · responder: qualifiedResponder · ui: isSaving, feedback
 
 | # | Lines | Anchor | Description |
 |---|-------|--------|-------------|
 | 1 | 1-20 | CreateUserModalProps | imports (theme, api config, Icon); props isOpen/onClose/onCreated |
 | 2 | 21-33 | ROLE_OPTIONS | ROLE_OPTIONS: 8 role codes STUDENT..ADMIN |
-| 3 | 34-49 | ADMIN_PERMISSION_CATALOG | fallback permission catalog includes scoped analytics, incident records, and Terminal access |
-| 4 | 50-65 | generateSecurePassword | random 12-char password generator: charset picks + Fisher-Yates shuffle |
-| 5 | 66-135 | export default function CreateUserModal | state: identity, credentials, access, role-specific, admin perms, responder flag, ui |
-| 6 | 136-168 | admin/permissions | on-open state reset; GET /api/admin/permissions → live catalog + caller archetype |
-| 7 | 169-174 | togglePerm | derived isAdminRole/grantableCodes/allSelected; togglePerm permission checkbox toggle |
-| 8 | 175-239 | handleSubmit | validation: pw>=8, student/faculty numbers, super-only ADMIN creation, limited needs perms |
-| 9 | 240-253 | onCreated | POST /api/admin/users payload; onCreated reports the result inline and closes the dialog |
-| 10 | 254-262 | sectionLabel | style helpers fieldLabel/sectionLabel; showStaffFields role list |
-| 11 | 263-288 | <Dialog | Dialog shell: stationary header, close button, form and single scrolling body |
-| 12 | 289-322 | Identity & contact | identity grid: first/last name, institutional email, phone |
-| 13 | 323-375 | showPassword | temp password field: inline SVG eye/eye-off toggle, regenerate button, secure-channel hint |
-| 14 | 376-410 | Assigned RBAC role | role select (ADMIN option disabled for non-super), account status Active/Suspended |
-| 15 | 411-435 | Role-specific details | STUDENT block: student number, course, year level |
-| 16 | 436-474 | Faculty number | FACULTY + NON_TEACHING blocks: id numbers, department, position |
-| 17 | 475-507 | Health profile (optional) | Optional sex, birth date and emergency contact inputs for campus accounts |
-| 18 | 508-547 | showStaffFields | clinical staff fields (PRC ID, specialty, dept) + ADMIN fields (adminNo, scope, dept) |
-| 19 | 548-549 | Responder access requires | Read-only pointer to the clinic qualification workflow |
-| 20 | 550-681 | Admin archetype | Theme-aware super/limited buttons and permission cards; select-all; checkboxes locked beyond caller codes |
-| 21 | 682-695 | feedback.text | success/error feedback banner |
-| 22 | 696-716 | Create account | Separate footer below the scroll body: Cancel / Create account submit (disabled while isSaving) |
+| 3 | 34-50 | ADMIN_PERMISSION_CATALOG | Fallback grant catalog includes responder management, scoped analytics, incident records and Terminal |
+| 4 | 51-66 | generateSecurePassword | Random 12-char password generator |
+| 5 | 67-102 | export default function CreateUserModal | Identity, credentials, role-specific fields, admin grants, responder switch and feedback state |
+| 6 | 103-168 | admin/permissions | Reset the draft and fetch the live grant catalog and caller's grants on open |
+| 7 | 169-184 | togglePerm | Role and permission checks for the currently selected role and admin grants |
+| 8 | 185-224 | handleSubmit | Validate identity, role requirements, and administrator assignment authority |
+| 9 | 225-263 | onCreated | Submit the account and clinic responder selection together |
+| 10 | 264-274 | sectionLabel | Field and section label styles |
+| 11 | 275-300 | <Dialog | Dialog shell with a stationary header and one scrolling form body |
+| 12 | 301-328 | Identity & contact | First name, last name, institutional email and phone |
+| 13 | 329-383 | showPassword | Temporary password, visibility toggle and regeneration |
+| 14 | 384-420 | Assigned RBAC role | Gate Administrator and Emergency Responder options and reset qualification on role changes |
+| 15 | 421-443 | Role-specific details | Student number, course and year level |
+| 16 | 444-483 | Faculty number | Faculty and non-teaching role profiles |
+| 17 | 484-518 | Health profile (optional) | Sex, birth date and emergency contact inputs for campus accounts |
+| 18 | 519-558 | isClinicStaff | Clinic and Emergency Responder staff fields, followed by Admin fields |
+| 19 | 559-579 | admin-responder-card | Orange responder card shows automatic qualification or the clinic staff switch with an On or Off label |
+| 20 | 580-712 | Admin archetype | Super and Limited Admin controls and permission checkboxes |
+| 21 | 713-725 | feedback.text | Save feedback |
+| 22 | 726-746 | Create account | Cancel and submit footer below the scroll body |

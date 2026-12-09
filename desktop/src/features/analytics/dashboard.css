@@ -41,10 +41,11 @@
 .an-header p { margin-top: .25em; }
 .an-freshness { min-height: 1.5em; margin: .6em 0 1em; gap: .25em; }
 .an-freshness span { margin-inline-start: .5em; }
-.an-dashboard button, .an-dashboard input, .an-dashboard select, .an-export > summary {
-  background: var(--an-paper);
-  color: var(--an-ink);
-  border: 1px solid var(--an-border);
+.an-dashboard button, .an-dashboard input, .an-dashboard select,
+.an-export-dialog :is(button, input, select) {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border, var(--border-soft));
   border-radius: 8px;
   font: inherit;
   font-size: .8125em;
@@ -53,24 +54,18 @@
 }
 .an-dashboard button, .an-dashboard summary, .an-dashboard select { cursor: pointer; }
 .an-dashboard button:is(:disabled, [aria-disabled="true"]) { opacity: .65; cursor: default; }
-.an-controls > button, .an-export > summary { display: inline-flex; align-items: center; gap: .35em; font-weight: 650; }
-.an-export { position: relative; }
-.an-export > summary { list-style: none; }
-.an-export > summary::-webkit-details-marker { display: none; }
-.an-export > div {
-  position: absolute;
-  z-index: 3;
-  inset-inline-end: 0;
-  min-width: max-content;
-  padding: .4em;
-  margin-top: .4em;
-  background: var(--an-paper);
-  border: 1px solid var(--an-border);
-  border-radius: 9px;
-  box-shadow: var(--shadow-card);
-}
-.an-export button { display: block; width: 100%; text-align: start; border-color: transparent; }
-.an-dashboard button:not(:disabled):hover, .an-export summary:hover { background: var(--an-soft); }
+.an-controls > button { display: inline-flex; align-items: center; gap: .35em; font-weight: 650; }
+.an-dashboard button:not(:disabled):hover, .an-export-dialog button:not(:disabled):hover { background: var(--surface-2); }
+.an-export-dialog .dialog-header h2 { font-size: 1.25rem; }
+.an-export-dialog .dialog-body { display: grid; gap: .75rem; padding-block: .5rem 1rem; }
+.an-date-range { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .75rem; }
+.an-export-dialog label { display: grid; gap: .3rem; font-weight: 650; }
+.an-export-dialog :is(input, select) { width: 100%; }
+.an-date-range input { min-width: 0; }
+.an-export-dialog p { margin: 0; color: var(--text-sub); font-size: .85em; }
+.an-export-dialog button:not(:disabled) { cursor: pointer; }
+.an-export-dialog button:disabled { opacity: .65; }
+.an-export-dialog button[type="submit"] { font-weight: 650; }
 .an-error { justify-content: space-between; padding: .6em .75em; margin-bottom: .9em; background: var(--an-soft); border: 1px solid var(--an-border); border-radius: 9px; }
 .an-tabs { display: flex; flex-wrap: wrap; gap: .25em .5em; border-bottom: 1px solid var(--an-border); margin-bottom: 1em; }
 .an-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: transparent; font-weight: 700; padding-inline: .95em; }
