@@ -6,6 +6,7 @@ import { decrypt } from '../../utils/cryptoVault.js';
 import { logAudit } from '../../utils/auditLogger.js';
 import { invalidateDailyQueue } from '../../appointments/dailyQueueCache.js';
 import { requireResponderAccess, resolveResponderAccess, getResponderAudience, roleLabelFor, canUpdateIncidentStatus } from '../../emergency/responderAccess.js';
+import { canShareLiveResponseLocation, canViewLiveResponseMap } from '../../emergency/liveResponseAccess.js';
 
 // Mount responder eligibility, active alert reads, and alert status transitions.
 export function registerAlertRoutes(router, io) {
@@ -16,7 +17,12 @@ export function registerAlertRoutes(router, io) {
   router.get('/responder-access', authenticateToken, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      return res.json(await resolveResponderAccess(req.user.user_id));
+      const access = await resolveResponderAccess(req.user.user_id);
+      return res.json({
+        ...access,
+        canViewLiveMap: canViewLiveResponseMap(req.user, access),
+        canShareLiveLocation: canShareLiveResponseLocation(req.user, access),
+      });
     } catch {
       return res.status(500).json({ error: 'Responder access lookup failed.' });
     }

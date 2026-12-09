@@ -62,8 +62,8 @@ export async function resolveResponderAccess(userId, db = pool) {
  const legacy=active && legacyResponderAccess(user,codes);
  return {...access,authorized:legacy,tier:legacy ? (codes.some(r=>CLINICAL_ROLES.includes(r)) || codes.includes('ADMIN') ? 'clinical':'community'):null,isQualifiedResponder:legacy && Boolean(user.is_qualified_responder),qualificationEnforced:false};
 }
-export async function getResponderAudience({excludeUserId=null}={}) {
- const enforced=await qualificationEnforced();
+export async function getResponderAudience({excludeUserId=null,appointmentsOnly=false}={}) {
+ const enforced=appointmentsOnly || await qualificationEnforced();
  const [rows]=await pool.query(
   `SELECT u.user_id,u.is_qualified_responder,u.requires_responder_appointment,p.appointment_id,p.level,p.status,DATE_FORMAT(p.starts_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS starts_at,DATE_FORMAT(p.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at,
    GROUP_CONCAT(DISTINCT r.code) AS role_codes FROM USERS u

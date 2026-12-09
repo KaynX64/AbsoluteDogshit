@@ -64,6 +64,8 @@ SOS captures a location and notifies eligible recipients through realtime and pu
 
 Desktop offline support caches patient/encounter data and queues supported clinical changes in encrypted SQLite. Reconnection replays the signed-in account's changes through server transactions with duplicate detection and conflict handling. It does not make every feature available offline; attachment uploads require connectivity.
 
+Community responders can opt in to share their foreground location for one active incident. The API process keeps their latest positions in memory for up to 60 seconds. The Live Response Map reads those positions using a separate desktop staff capability and uses a bundled campus basemap. [Live Response Map workflow](../../server/docs/workflows/LIVE-RESPONSE-MAP.md)
+
 Mobile offline support caches emergency contacts per account and keeps call/SMS actions available. Keyed SOS requests can retry on reconnect without creating a second alert. The server acknowledges the saved alert and schedules dispatch separately. Mobile response staff can review searchable history and pending/filed reports. Report writing, encrypted private drafts and filing are desktop-only; deferred documentation remains outstanding until filed. See the [responder records guide](../../server/docs/workflows/RESPONDER-RECORDS.md). Calls and SMS depend on phone service.
 
 ## Assessment and verification

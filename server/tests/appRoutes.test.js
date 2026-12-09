@@ -79,6 +79,128 @@ const request = (path, { roles, userId = 21, method = 'GET', headers = {}, body,
   return fetch(baseUrl + path, { method, headers, body, signal });
 };
 
+test('live SOS locations are session-owned and visible only to appointed desktop staff', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const now = Date.now();
+  const roles = new Map([[21, 'NURSE'], [31, 'STUDENT'], [32, 'FACULTY'], [33, 'NURSE']]);
+  const appointments = new Map([...roles].filter(([id]) => id !== 33).map(([id, role]) => [id, {
+    appointment_id: id, level: role === 'NURSE' ? 'staff' : 'community', status: 'active',
+    starts_at: new Date(now - 1000), expires_at: new Date(now + 600_000),
+  }]));
+  let incidentOpen = true;
+  let consent = true;
+  let auditedReads = 0;
+  const revoked = new Set();
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('NOT EXISTS (SELECT 1 FROM REVOKED_SESSIONS')) {
+      return [revoked.has(params[2]) ? [] : [{ is_active: 1, deleted_at: null }]];
+    }
+    if (sql.includes('RESPONDER_QUALIFICATION_SETTINGS')) return [[{ enforced: 0 }]];
+    if (sql.includes('GROUP_CONCAT(DISTINCT r.code)')) {
+      return [[...appointments].map(([user_id, appointment]) => ({ ...appointment, user_id, role_codes: roles.get(user_id) }))];
+    }
+    if (sql.includes('FROM RESPONDER_APPOINTMENTS')) {
+      const appointment = appointments.get(params[0]);
+      return [appointment ? [appointment] : []];
+    }
+    if (sql.includes('FROM USER_ROLES')) return [[{ code: roles.get(params[0]) }]];
+    if (sql.includes('CONSENT_RECORDS')) return [[{ is_granted: consent }]];
+    if (sql.includes('INSERT INTO PHI_ACCESS_LOGS')) {
+      assert.deepEqual(params.slice(0, 5), [21, null, 'EMERGENCY_ALERTS', 0, 'Live Response Map']);
+      auditedReads++;
+      return [{}];
+    }
+    if (sql.includes('REVOKED_SESSIONS WHERE jti IN')) return [[...revoked].map(jti => ({ jti }))];
+    if (sql.includes('first_name, last_name, session_version')) {
+      return [params[0].map(user_id => ({
+        user_id, first_name: 'Test', last_name: 'Responder', session_version: 1,
+      }))];
+    }
+    if (sql.includes('is_qualified_responder')) return [[{ is_active: 1, deleted_at: null, is_qualified_responder: 1 }]];
+    if (sql.includes('FROM EMERGENCY_ALERTS')) {
+      if (params) return [incidentOpen && params[0] === 7 && params[1] !== 32 ? [{ alert_id: 7 }] : []];
+      return [incidentOpen ? [{ id: 7, latitude: '16.03', longitude: '120.23', status: 'triggered' }] : []];
+    }
+    assert.fail(`Unexpected query: ${sql}`);
+  });
+  const client = (userId, method, jti = crypto.randomUUID()) => {
+    const token = jwt.sign({
+      session_version: 1, jti, purpose: 'HEALTHLINK_SESSION', auth_method: method,
+      user_id: userId, roles: [roles.get(userId)],
+    }, process.env.JWT_SECRET, { expiresIn: '5m' });
+    return (path = '', method = 'GET', json) => request(`/api/emergency/live-response${path}`, {
+      method, json, headers: { Authorization: `Bearer ${token}`, 'X-Client-Instance-Id': crypto.randomUUID() },
+    });
+  };
+  const dispatch = client(21, 'desktop_password');
+  const sharer = client(31, 'mobile_password', 'location-session');
+  const other = client(32, 'mobile_google');
+  const location = { latitude: 16.0305, longitude: 120.231, accuracy: 8, sequence: 1 };
+
+  assert.equal((await request('/api/emergency/live-response')).status, 401);
+  assert.equal((await client(21, 'mobile_password')()).status, 403);
+  assert.equal((await client(31, 'desktop_password')()).status, 403);
+  assert.equal((await client(33, 'desktop_password')()).status, 403);
+  assert.equal((await dispatch('/shares', 'POST', { alertId: 7 })).status, 403);
+  assert.equal((await other('/shares', 'POST', { alertId: 7 })).status, 409);
+  consent = false;
+  assert.equal((await sharer('/shares', 'POST', { alertId: 7 })).status, 403);
+  consent = true;
+
+  async function startShare() {
+    const response = await sharer('/shares', 'POST', { alertId: 7 });
+    assert.equal(response.status, 201);
+    return `/shares/${(await response.json()).id}`;
+  }
+
+  const share = await startShare();
+  assert.equal((await other(share, 'PUT', location)).status, 410);
+  assert.equal((await client(31, 'mobile_password')(share, 'PUT', location)).status, 410);
+  assert.equal((await sharer(share, 'PUT', { ...location, latitude: 91 })).status, 400);
+  assert.equal((await sharer(share, 'PUT', { ...location, accuracy: Number.MAX_VALUE })).status, 400);
+  assert.equal((await sharer(share, 'PUT', location)).status, 204);
+  const laterLocation = { ...location, latitude: 16.031, sequence: 2 };
+  assert.equal((await sharer(share, 'PUT', laterLocation)).status, 204);
+  assert.equal((await sharer(share, 'PUT', location)).status, 204);
+  assert.equal((await sharer()).status, 403);
+  assert.equal((await sharer('', 'HEAD')).status, 403);
+  assert.equal((await other()).status, 403);
+  const read = await dispatch();
+  assert.equal(read.headers.get('cache-control'), 'no-store');
+  const data = await read.json();
+  assert.equal(auditedReads, 1);
+  assert.deepEqual(data.incidents.map(incident => incident.id), [7]);
+  assert.deepEqual(data.responders, [{
+    id: 31, alertId: 7, name: 'Test Responder', latitude: 16.031,
+    longitude: 120.231, accuracy: 8, updatedAt: now,
+  }]);
+  assert.equal((await other(share, 'DELETE')).status, 204);
+  assert.equal((await (await dispatch()).json()).responders.length, 1);
+  assert.equal((await sharer(share, 'DELETE')).status, 204);
+  assert.equal((await sharer(share, 'PUT', laterLocation)).status, 410);
+  assert.deepEqual((await (await dispatch()).json()).responders, []);
+
+  const closed = await startShare();
+  assert.equal((await sharer(closed, 'PUT', location)).status, 204);
+  incidentOpen = false;
+  assert.deepEqual((await (await dispatch()).json()).responders, []);
+  assert.equal((await sharer(closed, 'PUT', laterLocation)).status, 409);
+  incidentOpen = true;
+
+  const expired = await startShare();
+  assert.equal((await sharer(expired, 'PUT', location)).status, 204);
+  t.mock.timers.tick(60_001);
+  assert.deepEqual((await (await dispatch()).json()).responders, []);
+  assert.equal((await sharer(expired, 'PUT', laterLocation)).status, 410);
+
+  const signedOut = await startShare();
+  assert.equal((await sharer(signedOut, 'PUT', location)).status, 204);
+  revoked.add('location-session');
+  assert.deepEqual((await (await dispatch()).json()).responders, []);
+  appointments.get(21).status = 'revoked';
+  assert.equal((await dispatch()).status, 403);
+});
+
 test('mobile Google login verifies the token audience and workspace before linking an existing account', async t => {
   const audience = 'healthlink.apps.googleusercontent.com';
   const originalAudience = process.env.GOOGLE_OAUTH_CLIENT_ID;

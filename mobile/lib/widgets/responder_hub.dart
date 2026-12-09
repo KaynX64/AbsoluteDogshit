@@ -9,6 +9,7 @@ import '../services/responder_roster.dart';
 import '../screens/incident_reports_screen.dart';
 import 'sos_alert_actions.dart';
 import 'active_incident_card.dart';
+import 'live_location_sharing.dart';
 import 'responder_style.dart';
 import 'responder_workspace.dart';
 
@@ -258,6 +259,8 @@ class ResponderHub extends StatelessWidget {
                       ),
                   ],
                   const SizedBox(height: 8),
+                  if (roster.canShareLiveLocation)
+                    LiveLocationSharing(service: service),
                   OutlinedButton.icon(
                     style: utilityStyle,
                     onPressed:
