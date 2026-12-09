@@ -13,7 +13,12 @@ interface PhiAccessRow {
 interface MutationRow {
   id: number; user: string; action: string; target: string;
   hash?: string | null; created_at: string;
+  incident_export_period?: string | null;
+  incident_export_format?: string | null;
+  incident_export_count?: string | null;
 }
+
+const incidentExportLabels: Record<string, string> = { xlsx: 'Excel', csv: 'CSV', zip: 'ZIP', all: 'Export All' };
 
 interface AuditPanelsProps {
   auditSubTab: "mutations" | "phi";
@@ -279,12 +284,13 @@ export default function AuditPanels({
           </div>
 
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
-            {['ALL', 'CREATE', 'UPDATE', 'DELETE', 'LOGIN'].map((act) => {
+            {['ALL', 'CREATE', 'UPDATE', 'DELETE', 'LOGIN', 'EXPORT'].map((act) => {
               const isSelected = mutationActionFilter === act;
               return (
                 <button
                   key={act}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => setMutationActionFilter(act)}
                   style={{
                     padding: '5px 12px', borderRadius: T.radius.pill,
@@ -346,7 +352,13 @@ export default function AuditPanels({
                             {log.action}
                           </span>
                         </td>
-                        <td style={{ color: T.textSub }}>{log.target}</td>
+                        <td style={{ color: T.textSub }}>
+                          {log.target}
+                          {log.incident_export_period && <div>
+                            {log.incident_export_period} · {incidentExportLabels[log.incident_export_format]}
+                            {' · '}{log.incident_export_count} {log.incident_export_format === 'zip' ? 'PDFs' : log.incident_export_format === 'all' ? 'reports' : 'rows'}
+                          </div>}
+                        </td>
                         <td style={{ fontFamily: T.mono, fontSize: 11, color: T.textMuted }}>
                           {log.hash ? `${log.hash.substring(0, 22)}…` : 'N/A'}
                         </td>

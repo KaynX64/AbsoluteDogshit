@@ -160,6 +160,7 @@ export async function seedPharmacy({ db, completed, byRole, today, encrypt, atta
   const stock = [];
   const receiver = byRole.NURSE[0].user_id;
   for (const [index, [name, form, strength, unit]] of formulary.entries()) {
+    await db.execute('INSERT IGNORE INTO FORMULARY_INGREDIENTS (name) VALUES (?)', [name]);
     const [{ insertId: id }] = await db.execute(`INSERT INTO MEDICINES (name, generic_name, form, strength, unit, reorder_level)
       VALUES (?, ?, ?, ?, ?, ?)`, [`Training ${name}`, name, form, strength, unit, 12 + index % 4 * 3]);
     const lots = [];

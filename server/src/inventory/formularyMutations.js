@@ -3,15 +3,61 @@
 import { inTransaction } from '../db/transaction.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { fail } from '../utils/httpError.js';
+import { duplicateMedicineMessage, findFormularyMatches, findIngredientMatches, selectIngredientMessage } from './formularyIdentity.js';
+
+export function createIngredient({ name, reviewedIngredients, userId, ipAddress }) {
+  return inTransaction(async connection => {
+    const [rows] = await connection.query('SELECT name FROM FORMULARY_INGREDIENTS ORDER BY name');
+    const { existingIngredient, similarIngredients } = findIngredientMatches(name, rows.map(row => row.name));
+    if (existingIngredient) return { ingredientName: existingIngredient, created: false };
+
+    const reviewed = new Set(reviewedIngredients);
+    if (similarIngredients.some(ingredient => !reviewed.has(ingredient))) return { similarIngredients };
+
+    let result;
+    try {
+      [result] = await connection.query('INSERT INTO FORMULARY_INGREDIENTS (name) VALUES (?)', [name]);
+    } catch (error) {
+      if (error.code !== 'ER_DUP_ENTRY') throw error;
+      const [[existing]] = await connection.query('SELECT name FROM FORMULARY_INGREDIENTS WHERE name = ? FOR SHARE', [name]);
+      if (!existing) throw error;
+      return { ingredientName: existing.name, created: false };
+    }
+
+    await logAudit(connection, {
+      userId,
+      action: 'CREATE',
+      table: 'FORMULARY_INGREDIENTS',
+      recordId: result.insertId,
+      oldValue: null,
+      newValue: { name },
+      ipAddress,
+    });
+    return { ingredientName: name, created: true };
+  }, { sessionLock: 'valetudo-formulary' });
+}
 
 // Create a medicine catalog entry and its audit record.
-export function createMedicine({ name, generic_name, form, strength, unit, reorder_level, userId, ipAddress }) {
-  // Insert the catalog entry and audit it in the same transaction.
+export function createMedicine({ name, generic_name, form, strength, unit, reorder_level, reviewedMedicineIds, userId, ipAddress }) {
+  // Hold the registration lock through commit so a concurrent request sees the new entry.
   return inTransaction(async connection => {
+    const [[ingredient]] = await connection.query('SELECT name FROM FORMULARY_INGREDIENTS WHERE name = ? FOR SHARE', [generic_name]);
+    if (!ingredient) throw fail(selectIngredientMessage);
+
+    const [medicines] = await connection.query(
+      'SELECT medicine_id, name, generic_name, form, strength FROM MEDICINES WHERE deleted_at IS NULL ORDER BY name, medicine_id',
+    );
+    const { exactDuplicate, possibleDuplicates } = findFormularyMatches({ name, generic_name: ingredient.name, form, strength }, medicines);
+    if (exactDuplicate) throw fail(duplicateMedicineMessage, 409);
+    const reviewedIds = new Set(reviewedMedicineIds);
+    if (possibleDuplicates.some(medicine => !reviewedIds.has(medicine.medicine_id))) {
+      return { possibleDuplicates };
+    }
+
     const [result] = await connection.query(
       `INSERT INTO MEDICINES (name, generic_name, form, strength, unit, reorder_level)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [name, generic_name, form, strength, unit || 'pcs', reorder_level]
+      [name, ingredient.name, form, strength, unit || 'pcs', reorder_level]
     );
 
     const medicineId = result.insertId;
@@ -22,11 +68,11 @@ export function createMedicine({ name, generic_name, form, strength, unit, reord
       table: 'MEDICINES',
       recordId: medicineId,
       oldValue: null,
-      newValue: { name, generic_name, form, strength, reorder_level },
+      newValue: { name, generic_name: ingredient.name, form, strength, reorder_level },
       ipAddress,
     });
-    return medicineId;
-  });
+    return { medicineId, ingredientName: ingredient.name };
+  }, { sessionLock: 'valetudo-formulary' });
 }
 
 // Archive an existing medicine and record the change.

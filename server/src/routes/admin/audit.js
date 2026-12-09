@@ -72,6 +72,12 @@ export function registerAuditAndTelemetryRoutes(router) {
               COALESCE(u.email, 'SYSTEM') as user,
               a.action,
               a.table_affected as target,
+              CASE WHEN a.action = 'EXPORT' AND a.table_affected = 'INCIDENT_REPORTS'
+                THEN a.new_value->>'$.period' END AS incident_export_period,
+              CASE WHEN a.action = 'EXPORT' AND a.table_affected = 'INCIDENT_REPORTS'
+                THEN a.new_value->>'$.format' END AS incident_export_format,
+              CASE WHEN a.action = 'EXPORT' AND a.table_affected = 'INCIDENT_REPORTS'
+                THEN a.new_value->>'$.rowCount' END AS incident_export_count,
               a.entry_hash as hash,
               a.prev_hash,
               a.created_at,

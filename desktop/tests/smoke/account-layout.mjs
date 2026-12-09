@@ -142,5 +142,19 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
   await selectRole('NURSE');
   await wait(`${form.toggle}?.disabled && ${form.toggle}.getAttribute('aria-checked') === 'false'`);
   await run("smoke.click('Close', 'dialog button'); delete smoke.state.accountCaller");
+
+  const editSwitch = "document.querySelector('#admin-account-form .admin-responder-card [role=switch]')";
+  await run(`Array.from(document.querySelectorAll('[aria-label="Active account records"] tbody tr'))
+    .find(row => row.querySelector('td').textContent.trim() === '3').querySelector('button').click()`);
+  await wait(`${editSwitch}?.getAttribute('aria-checked') === 'false' && !${editSwitch}.disabled`);
+  await run(`${editSwitch}.click(); ${editSwitch}.scrollIntoView({block:'center'})`);
+  await wait(`${editSwitch}?.getAttribute('aria-checked') === 'true'`);
+  await screenshot('edit-account-qualified-responder');
+  await run(`for (const [label, value] of [['First name', 'Fixture'], ['Last name', 'Nurse']]) {
+    smoke.fill([...document.querySelectorAll('#admin-account-form label')].find(item => item.textContent.trim() === label).parentElement.querySelector('input'), value);
+  }
+  document.getElementById('admin-account-form').requestSubmit()`);
+  await wait("smoke.calls.some(([path, method, body]) => path.endsWith('/admin/users/3') && method === 'PUT' && JSON.parse(body).is_qualified_responder === true)");
+  await wait("!document.querySelector('#admin-account-form')");
   console.log('Account layout checks passed: compact headings, filters, both lists, role/status/responder filtering, sorting, search, help and narrow fallback.');
 }

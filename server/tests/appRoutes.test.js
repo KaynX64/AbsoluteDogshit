@@ -11,6 +11,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { inflateSync } from 'node:zlib';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { OAuth2Client } from 'google-auth-library';
 
 Object.assign(process.env, {
@@ -1004,6 +1005,7 @@ test('the feature routes are mounted behind authentication', async () => {
     ['GET', '/api/analytics/export/csv'],
     ['GET', '/api/inventory/batches'],
     ['POST', '/api/inventory/receive'],
+    ['POST', '/api/inventory/ingredients'],
     ['POST', '/api/inventory/medicines'],
     ['POST', '/api/inventory/deduct'],
     ['POST', '/api/documents/prescriptions'],
@@ -1161,6 +1163,241 @@ test('Database Studio rolls back and releases when an audit write fails', async 
   assert.deepEqual(calls, ['begin', 'insert', 'rollback', 'release']);
 });
 
+
+test('incident archive previews and exports the full Manila period with live access and a committed audit entry', async t => {
+  const fixture = (id, timestamp, responseTime = null, archived = 0) => ({
+    report_id: String(id), alert_id: String(id + 1000), resolved_at: new Date(timestamp),
+    response_time_seconds: responseTime, pdf_archived: archived,
+  });
+  const records = [
+    fixture(1, '2024-02-28T15:59:59Z'),
+    fixture(2, '2024-02-28T16:00:00Z', 0, 1),
+    ...Array.from({ length: 205 }, (_, index) => fixture(index + 3, '2024-02-29T01:00:00Z')),
+    fixture(208, '2024-02-29T15:59:59Z', 120),
+    fixture(209, '2024-02-29T16:00:00Z'),
+  ];
+  let hasGrant = true;
+  let auditFailure = false;
+  let rollbacks = 0;
+  const exports = [];
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('SELECT is_active, deleted_at')) return [[{ is_active: 1, deleted_at: null }]];
+    if (sql.includes('FROM ADMIN_PERMISSIONS')) return [hasGrant ? [{ code: 'INCIDENT_RECORDS_VIEW' }] : []];
+    assert.match(sql, /WHERE ir\.resolved_at >= \? AND ir\.resolved_at < \?/);
+    const [start, end] = params;
+    const matching = records.filter(({ resolved_at }) => resolved_at >= start && resolved_at < end);
+    if (sql.includes('COUNT(*)')) return [[{ count: matching.length }]];
+    assert.doesNotMatch(sql, /LIMIT|patient|narrative|treatment|latitude|longitude/i);
+    assert.match(sql, /ORDER BY ir\.resolved_at DESC, ir\.report_id DESC/);
+    return [matching.reverse()];
+  });
+  t.mock.method(pool, 'getConnection', async () => {
+    let entry;
+    return {
+      async beginTransaction() {},
+      async commit() { exports.push(entry); },
+      async rollback() { rollbacks++; },
+      release() {},
+      async query(sql, params) {
+        if (sql.includes('FOR SHARE') || sql.includes('UPDATE AUDIT_CHAIN_STATE')) return [[]];
+        if (sql.includes('FROM AUDIT_CHAIN_STATE')) return [[{ last_entry_hash: '0'.repeat(64) }]];
+        assert.match(sql, /INSERT INTO AUDIT_LOGS/);
+        if (auditFailure) throw new Error('fixture audit failure');
+        assert.deepEqual(params.slice(0, 5), [21, 'EXPORT', 'INCIDENT_REPORTS', null, null]);
+        entry = JSON.parse(params[5]);
+        return [{ insertId: exports.length + 1 }];
+      },
+    };
+  });
+
+  const base = '/api/emergency/incident-reports/export';
+  const admin = { roles: ['ADMIN'] };
+  assert.equal((await request(base + '/preview?period=2024-02')).status, 401);
+  assert.equal((await request(base + '?period=2024-02&format=csv', { roles: ['DOCTOR'] })).status, 403);
+  for (const [period, count] of [
+    ['2024-02-29', 207], ['2024-02', 208], ['2024', 209],
+    ['2024-02-28..2024-02-29', 208], ['2024-02-29..2024-02-29', 207],
+    ['2024-03-01', 1], ['2024-04', 0],
+  ]) {
+    const response = await request(base + '/preview?period=' + period, admin);
+    assert.equal(response.status, 200, period);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { count }, period);
+  }
+  for (const query of ['', 'period=2023-02-29', 'period=2024-13', 'period=2024-03-01..2024-02-29', 'period=2024&period=2025']) {
+    assert.equal((await request(base + '/preview?' + query, admin)).status, 400, query);
+  }
+  assert.equal((await request(base + '?period=2024-04&format=csv', admin)).status, 404);
+  assert.equal((await request(base + '?period=2024-02&format=pdf', admin)).status, 400);
+  assert.deepEqual(exports, [], 'previews and failed requests do not write export audit entries');
+
+  const selection = '?period=2024-02-29..2024-02-29&format=';
+  const csv = await request(base + selection + 'csv', admin);
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /^text\/csv/);
+  assert.match(csv.headers.get('content-disposition'), /HealthLink-Incident-Records-2024-02-29-to-2024-02-29-\d+\.csv/);
+  assert.deepEqual(exports, [{ period: '2024-02-29 to 2024-02-29', format: 'csv', rowCount: 207 }]);
+  const csvRows = (await csv.text()).trimEnd().split('\r\n').map(line => line.split(','));
+  assert.deepEqual(csvRows[0], ['Incident report number', 'SOS reference', 'Resolved timestamp (Asia/Manila)', 'Response time (seconds)', 'PDF archive status']);
+  assert.equal(csvRows.length, 208);
+  assert.deepEqual(csvRows[1], ['IR-#0208', 'SOS-#1208', '2024-02-29T23:59:59+08:00', '120', 'Pending']);
+  assert.deepEqual(csvRows.at(-1), ['IR-#0002', 'SOS-#1002', '2024-02-29T00:00:00+08:00', '0', 'Archived']);
+
+  const excel = await request(base + selection + 'xlsx', admin);
+  assert.equal(excel.status, 200);
+  assert.equal(exports[1].format, 'xlsx');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await excel.arrayBuffer());
+  assert.deepEqual(workbook.worksheets.map(sheet => sheet.name), ['Summary', 'Incident Records']);
+  const excelRows = [];
+  workbook.getWorksheet('Incident Records').eachRow(row => {
+    excelRows.push(csvRows[0].map((_, index) => String(row.getCell(index + 1).value ?? '')));
+  });
+  assert.deepEqual(excelRows, csvRows);
+  const summary = workbook.getWorksheet('Summary');
+  assert.equal(summary.getCell('B2').value, '2024-02-29 to 2024-02-29');
+  assert.equal(summary.getCell('B4').value, 207);
+  assert.equal(summary.getCell('B5').value, 1);
+  assert.equal(summary.getCell('B6').value, 60);
+
+  auditFailure = true;
+  const failed = await request(base + selection + 'csv', admin);
+  assert.equal(failed.status, 500);
+  assert.equal(failed.headers.get('content-disposition'), null);
+  assert.equal(rollbacks, 1);
+  hasGrant = false;
+  assert.equal((await request(base + '/preview?period=2024-02', admin)).status, 403);
+  assert.equal((await request(base + selection + 'csv', admin)).status, 403);
+  assert.equal(exports.length, 2);
+});
+
+test('PDF ZIP and Export All contain the original reports and audit each PDF download', async t => {
+  const { s3 } = await import('../src/utils/s3Vault.js');
+  const reportCount = 203;
+  const keyFor = id => `fixture/incident-${id}.pdf`;
+  const pdfFor = key => Buffer.from(`%PDF-1.4\nSynthetic report for ${key}\n%%EOF\n`);
+  const records = Array.from({ length: reportCount }, (_, index) => ({
+    report_id: String(reportCount - index),
+    alert_id: String(1000 + reportCount - index),
+    patient_user_id: String(500 + index),
+    pdf_s3_key: keyFor(reportCount - index),
+    resolved_at: new Date('2024-02-28T16:00:00Z'),
+    response_time_seconds: 120,
+    pdf_archived: index > 0,
+  }));
+  const committed = [];
+  const reads = [];
+  let hasGrant = true;
+  let storageFailure = false;
+  let phiFailure = false;
+  let rollbacks = 0;
+  let pendingPdf = false;
+  t.mock.method(s3, 'send', async command => {
+    const key = command.input.Key;
+    reads.push(key);
+    if (storageFailure && key === keyFor(reportCount - 1)) throw new Error('fixture storage failure');
+    return { Body: [pdfFor(key)] };
+  });
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('SELECT is_active, deleted_at')) return [[{ is_active: 1, deleted_at: null }]];
+    if (sql.includes('FROM ADMIN_PERMISSIONS')) return [hasGrant ? [{ code: 'INCIDENT_RECORDS_VIEW' }] : []];
+    if (sql.includes('WHERE ir.report_id = ?')) return [[]]; // Fixture PDF is not ready to be generated.
+    if (sql.includes('WHERE report_id = ?')) return [[records.find(record => record.report_id === String(params[0]))]];
+    assert.match(sql, /WHERE ir\.resolved_at >= \? AND ir\.resolved_at < \?/);
+    assert.doesNotMatch(sql, /LIMIT|incident_details|treatment_notes/i);
+    if (params[0].toISOString() === '2024-02-29T16:00:00.000Z') return [[]];
+    assert.deepEqual(params.map(bound => bound.toISOString()), ['2024-02-28T16:00:00.000Z', '2024-02-29T16:00:00.000Z']);
+    return [pendingPdf ? [{ ...records[0], pdf_s3_key: null }] : records];
+  });
+  t.mock.method(pool, 'getConnection', async () => {
+    const transaction = {};
+    return {
+      async beginTransaction() {},
+      async commit() { committed.push(transaction); },
+      async rollback() { rollbacks++; },
+      release() {},
+      async query(sql, params) {
+        if (sql.includes('INSERT INTO PHI_ACCESS_LOGS')) {
+          if (phiFailure) throw new Error('fixture access audit failure');
+          transaction.access = params[0];
+          return [{ affectedRows: params[0].length }];
+        }
+        if (sql.includes('FOR SHARE') || sql.includes('UPDATE AUDIT_CHAIN_STATE')) return [[]];
+        if (sql.includes('FROM AUDIT_CHAIN_STATE')) return [[{ last_entry_hash: '0'.repeat(64) }]];
+        assert.match(sql, /INSERT INTO AUDIT_LOGS/);
+        assert.deepEqual(params.slice(0, 4), [21, 'EXPORT', 'INCIDENT_REPORTS', null]);
+        transaction.export = JSON.parse(params[5]);
+        return [{ insertId: 1 }];
+      },
+    };
+  });
+
+  const admin = { roles: ['ADMIN'] };
+  const bundle = (period, format = 'zip') => `/api/emergency/incident-reports/export?period=${period}&format=${format}`;
+  assert.equal((await request(bundle('2024-02-29'))).status, 401);
+  assert.equal((await request(bundle('2024-02-30'), admin)).status, 400);
+  assert.equal((await request(bundle('2024-03-01'), admin)).status, 404);
+  hasGrant = false;
+  assert.equal((await request(bundle('2024-02-29'), admin)).status, 403);
+  assert.equal((await request(bundle('2024-02-29', 'all'), admin)).status, 403);
+  assert.deepEqual(reads, []);
+  hasGrant = true;
+
+  const archived = await request(bundle('2024-02-29'), admin);
+  assert.equal(archived.status, 200);
+  assert.equal(archived.headers.get('content-type'), 'application/zip');
+  assert.equal(archived.headers.get('cache-control'), 'no-store');
+  assert.match(archived.headers.get('content-disposition'), /HealthLink-Incident-PDFs-2024-02-29-\d+\.zip/);
+  assert.deepEqual(committed[0].export, { period: '2024-02-29', format: 'zip', rowCount: reportCount });
+  assert.deepEqual(committed[0].access.map(row => row.slice(0, 5)), records.map(record => [
+    21, record.patient_user_id, 'INCIDENT_REPORTS', record.report_id, 'Incident Report PDF bulk download',
+  ]));
+  const zip = await JSZip.loadAsync(await archived.arrayBuffer(), { checkCRC32: true });
+  const names = records.map(record => `incident-report-IR${record.report_id.padStart(4, '0')}.pdf`);
+  assert.deepEqual(Object.keys(zip.files), names);
+  for (const [index, name] of names.entries()) {
+    assert.deepEqual(await zip.file(name).async('nodebuffer'), pdfFor(records[index].pdf_s3_key));
+  }
+
+  const all = await request(bundle('2024-02-29..2024-02-29', 'all'), admin);
+  assert.equal(all.status, 200);
+  assert.equal(all.headers.get('content-type'), 'application/zip');
+  assert.match(all.headers.get('content-disposition'), /HealthLink-Incident-Export-All-2024-02-29-to-2024-02-29-\d+\.zip/);
+  assert.deepEqual(committed[1].access, committed[0].access);
+  assert.deepEqual(committed[1].export, { period: '2024-02-29 to 2024-02-29', format: 'all', rowCount: reportCount });
+  const combined = await JSZip.loadAsync(await all.arrayBuffer(), { checkCRC32: true });
+  assert.deepEqual(Object.keys(combined.files), ['PDFs/', ...names.map(name => 'PDFs/' + name), 'incident-records.csv', 'incident-records.xlsx']);
+  const csv = (await combined.file('incident-records.csv').async('string')).replace(/^\uFEFF/, '');
+  const csvRows = csv.trimEnd().split('\r\n').map(row => row.split(','));
+  assert.equal(csvRows.length, reportCount + 1);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await combined.file('incident-records.xlsx').async('nodebuffer'));
+  assert.equal(workbook.getWorksheet('Summary').getCell('B5').value, reportCount);
+  const excelRows = [];
+  workbook.getWorksheet('Incident Records').eachRow(row => {
+    excelRows.push(csvRows[0].map((_, index) => String(row.getCell(index + 1).value ?? '')));
+  });
+  assert.deepEqual(excelRows, csvRows);
+  assert.deepEqual(csvRows.slice(1).map(row => row[0]), records.map(record => 'IR-#' + record.report_id.padStart(4, '0')));
+  assert.equal(csvRows[1][4], 'Archived');
+  for (const [index, name] of names.entries()) {
+    assert.deepEqual(await combined.file('PDFs/' + name).async('nodebuffer'), pdfFor(records[index].pdf_s3_key));
+  }
+
+  // A storage or audit failure withholds the complete download instead of returning a partial ZIP.
+  storageFailure = true;
+  const failed = await request(bundle('2024-02-29'), admin);
+  assert.equal(failed.status, 500);
+  assert.equal(failed.headers.get('content-disposition'), null);
+  storageFailure = false;
+  pendingPdf = true;
+  assert.equal((await request(bundle('2024-02-29', 'all'), admin)).status, 503);
+  pendingPdf = false;
+  phiFailure = true;
+  assert.equal((await request(bundle('2024-02-29', 'all'), admin)).status, 500);
+  assert.equal(rollbacks, 1);
+  assert.equal(committed.length, 2);
+});
 
 // Verify that audit pagination keeps the array contract and applies the cursor under the live grant.
 test('audit pagination keeps the array contract and applies the cursor under the live grant', async t => {

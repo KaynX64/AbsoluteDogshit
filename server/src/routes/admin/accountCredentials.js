@@ -8,7 +8,7 @@ import { evaluatePasswordStrength } from '../../utils/passwordPolicy.js';
 import bcrypt from 'bcryptjs';
 import { validatePermissionCodes, setAdminPermissionGrants } from '../../admin/accounts/permissions.js';
 import { RESPONSE_STAFF_ROLES } from '../../emergency/qualificationPolicy.js';
-import { assignNewStaffResponder } from '../../emergency/qualificationService.js';
+import { assignStaffResponder, lockQualificationRoster } from '../../emergency/qualificationService.js';
 import { fail } from '../../utils/httpError.js';
 
 // Mount account creation and administrator password reset handlers.
@@ -216,7 +216,7 @@ export function registerAccountCredentialRoutes(router, io) {
 
       if (assignResponder) {
         // Lock in the same order as roster cutover and the qualification worker.
-        await connection.query('SELECT settings_id FROM RESPONDER_QUALIFICATION_SETTINGS WHERE settings_id=1 FOR UPDATE');
+        await lockQualificationRoster(connection);
       }
 
       // Insert core USERS identity row
@@ -320,8 +320,8 @@ export function registerAccountCredentialRoutes(router, io) {
       }
 
       if (assignResponder) {
-        await assignNewStaffResponder(connection, {
-          userId: newUserId, actorId: req.user.user_id, role: role_code, active: Boolean(is_active),
+        await assignStaffResponder(connection, {
+          userId: newUserId, actorId: req.user.user_id, role: role_code, active: Boolean(is_active), atCreation: true,
         });
       }
 

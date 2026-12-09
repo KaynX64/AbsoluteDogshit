@@ -104,6 +104,7 @@ async function insertVisit(db, visit, patientId, clinicianId, nurseId, { encrypt
 
 async function insertInventory(db, nurseId) {
   for (const [index, medicine] of formulary.entries()) {
+    await db.execute('INSERT IGNORE INTO FORMULARY_INGREDIENTS (name) VALUES (?)', [medicine.name]);
     const [{ insertId: medicineId }] = await db.execute(
       'INSERT INTO MEDICINES (name, generic_name, form, strength, unit) VALUES (?, ?, ?, ?, ?)',
       [`Demo ${medicine.name}`, medicine.name, medicine.form, medicine.strength, medicine.unit],

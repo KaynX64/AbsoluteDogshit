@@ -99,6 +99,7 @@
 }
 
 .inventory-formulary-view {
+  --inventory-control-height: 36px;
   flex: 1 1 0;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
@@ -112,10 +113,95 @@
 .inventory-formulary-view > .inventory-panel {
   padding: var(--sp-3);
   min-height: 0;
+  overflow-y: auto;
 }
 
 .inventory-formulary-view .inventory-form-stack {
-  gap: var(--sp-1);
+  gap: var(--sp-2);
+}
+
+.inventory-formulary-label {
+  display: block;
+  margin: 0 0 var(--sp-1);
+  color: var(--text-sub);
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  line-height: var(--lh-snug);
+}
+
+.inventory-ingredient-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.inventory-ingredient-picker {
+  position: relative;
+  flex: 1 1 144px;
+  min-width: 0;
+}
+
+.inventory-ingredient-picker input {
+  anchor-name: --inventory-ingredient-input;
+}
+
+.inventory-ingredient-chevron {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 10px;
+  transform: translateY(-50%);
+  color: var(--text-sub);
+  pointer-events: none;
+}
+
+.inventory-ingredient-popup {
+  position: fixed;
+  position-anchor: --inventory-ingredient-input;
+  inset: auto;
+  inset-block-start: calc(anchor(bottom) + var(--sp-1));
+  inset-inline-start: anchor(left);
+  inline-size: anchor-size(width);
+  max-block-size: min(260px, calc(100dvh - 16px));
+  position-try-fallbacks: flip-block;
+  margin: 0;
+  padding: var(--sp-1);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-modal);
+  font-size: var(--fs-body);
+}
+
+.inventory-ingredient-option,
+.inventory-ingredient-empty {
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  overflow-wrap: anywhere;
+}
+
+.inventory-ingredient-option {
+  cursor: pointer;
+}
+
+.inventory-ingredient-option[aria-selected="true"] {
+  background: var(--primary-tint);
+}
+
+.inventory-ingredient-option:is([data-active], :hover) {
+  background: var(--sage-200);
+}
+
+.inventory-ingredient-empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.inventory-ingredient-controls button {
+  min-height: var(--inventory-control-height);
+  margin-inline-start: auto;
 }
 
 .inventory-formulary-view .inventory-form-stack > button[type='submit'] {
@@ -128,7 +214,7 @@
 }
 
 .inventory-formulary-view .inventory-panel :is(input:not([type='radio']), select) {
-  min-height: 36px;
+  min-height: var(--inventory-control-height);
 }
 
 .inventory-formulary-list-panel {
@@ -502,11 +588,45 @@
   backdrop-filter: blur(6px);
 }
 
-.inventory-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
+.desktop-dialog .inventory-dialog-card {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-6);
+}
+
+.desktop-dialog .inventory-dialog-card .dialog-header {
+  margin: 0;
+  padding-block: 0 var(--sp-1);
+  color: var(--primary);
+  font-size: var(--fs-title);
+  font-weight: 800;
+  line-height: var(--lh-snug);
+}
+
+.inventory-dialog-message,
+.inventory-dialog-warning {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.inventory-dialog-message {
+  color: var(--text-sub);
+  font-size: var(--fs-body);
+  line-height: var(--lh-normal);
+}
+
+.inventory-dialog-card #inventory-new-ingredient {
+  min-height: 36px;
+}
+
+.desktop-dialog .inventory-dialog-card .inventory-dialog-actions {
   gap: var(--sp-2);
+  padding-block: var(--sp-3) 0;
+}
+
+.inventory-dialog-actions > button {
+  line-height: var(--lh-snug);
 }
 
 @container (max-width: 940px) {
@@ -543,8 +663,8 @@
     display: none;
   }
 
-  .inventory-formulary-view .inventory-panel :is(input:not([type='radio']), select) {
-    min-height: 34px;
+  .inventory-formulary-view {
+    --inventory-control-height: 34px;
   }
 
   .inventory-workspace:has(.inventory-formulary-view) .inventory-nav {

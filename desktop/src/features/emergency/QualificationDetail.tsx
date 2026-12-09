@@ -41,7 +41,7 @@ export default function QualificationDetail({ detail, overview, appointment, dra
       {detail.fixture_key && <p className="qualification-demo-notice"><Icon name="info" size={16} />Synthetic demo data</p>}
       {detail.decision_reason && <p className="qualification-notice"><strong>Clinic feedback:</strong> {detail.decision_reason}</p>}
       <section className="qualification-section"><h3>Application details</h3>
-        <p className="qualification-muted">{detail.source === 'staff_assignment' ? 'Assigned at account creation'
+        <p className="qualification-muted">{detail.source === 'staff_assignment' ? 'Assigned through account management'
           : detail.source === 'nomination' ? 'Clinic nomination' : detail.source === 'legacy' ? 'Existing designation imported for review' : 'Self-application'}
           {detail.applicant?.registered_affiliation ? ` · ${detail.applicant.registered_affiliation}` : ''}</p>
         {canEdit ? <div className="qualification-form">

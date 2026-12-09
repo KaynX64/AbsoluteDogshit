@@ -8,7 +8,7 @@ Presentation: `HealthProfileEditor.tsx`, `ActiveAccounts.tsx`, `ArchivedAccounts
 
 `ActiveAccounts.tsx` derives its account totals from the filtered list passed by the controller. `ArchivedAccounts.tsx` uses its own search, role and date filters and sort order. Its custom range includes both selected days in the desktop's local time zone. Both tabs use `AccountRoleFilter.tsx`.
 
-The account editor shows a read-only Qualified Responder badge. Applications and appointments are managed in the shared qualification workspace.
+The account editor shares `AccountResponderCard.tsx` with Add account. Authorized account managers save staff SOS access with the profile. The card displays automatic assignment for the Emergency Responder role and an On/Off switch for Doctor, Dentist and Nurse.
 
 The responder card leaves 20px below it. Password overrides show a live checklist using the shared server password policy; Force reset stays disabled until the trimmed candidate meets the requirements. The password field has a Show/Hide toggle and a Caps Lock warning; visibility resets when opening an account or completing a reset.
 
@@ -20,19 +20,19 @@ The render wrapper lets the desktop record views share the shell's available hei
 
 | # | Lines | Anchor | Entry point |
 |---|---|---|---|
-| 1 | 1-95 | — | Imports and declarations |
-| 2 | 96-200 | export default function | export default function |
-| 3 | 201-233 | const fetchUsers | const fetchUsers |
-| 4 | 234-309 | const fetchMyPermissions | const fetchMyPermissions |
-| 5 | 310-514 | const viewFetch | const viewFetch |
-| 6 | 515-550 | const handleArchiveUser | const handleArchiveUser |
-| 7 | 551-678 | const handleOpenEditModal | const handleOpenEditModal |
-| 8 | 679-804 | const handleSaveUserProfile | const handleSaveUserProfile |
-| 9 | 805-839 | const handleAdminResetPassword | const handleAdminResetPassword |
-| 10 | 840-1063 | const fetchDbTables | const fetchDbTables |
-| 11 | 1064-1092 | <ActiveAccounts | <ActiveAccounts |
-| 12 | 1093-1116 | <ArchivedAccounts | <ArchivedAccounts |
-| 13 | 1117-1381 | <AuditPanels | <AuditPanels |
-| 14 | 1382-1759 | <DatabaseStudio | <DatabaseStudio |
-| 15 | 1760-1982 | <StaffAnalyticsPermissions | <StaffAnalyticsPermissions |
-| 16 | 1983-2316 | <HealthProfileEditor | <HealthProfileEditor |
+| 1 | 1-96 | — | Imports and declarations |
+| 2 | 97-202 | export default function | Controller state |
+| 3 | 203-235 | const fetchUsers | Account directory |
+| 4 | 236-318 | const fetchMyPermissions | Caller permissions and edit controls |
+| 5 | 319-523 | const viewFetch | View requests and account filtering |
+| 6 | 524-559 | const handleArchiveUser | Account archival |
+| 7 | 560-689 | const handleOpenEditModal | Initialize the edit form and qualification draft |
+| 8 | 690-816 | const handleSaveUserProfile | Save profile and any changed responder setting |
+| 9 | 817-851 | const handleAdminResetPassword | Temporary password reset |
+| 10 | 852-1075 | const fetchDbTables | Database Studio requests |
+| 11 | 1076-1104 | <ActiveAccounts | Active accounts view |
+| 12 | 1105-1128 | <ArchivedAccounts | Archived accounts view |
+| 13 | 1129-1393 | <AuditPanels | Audit, telemetry and reports |
+| 14 | 1394-1777 | <DatabaseStudio | Database Studio, Add account and Edit account entry |
+| 15 | 1778-2016 | <AccountResponderCard | Role profiles, admin grants and responder edit card |
+| 16 | 2017-2350 | <HealthProfileEditor | Health profile and account credentials |

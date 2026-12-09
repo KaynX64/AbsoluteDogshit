@@ -19,6 +19,8 @@ import { qualificationTables } from '../src/db/migrations/017-responder-qualific
 import { getWhitelistedTables } from '../src/routes/admin/databaseStudio/schema.js';
 import { registerAccountCredentialRoutes } from '../src/routes/admin/accountCredentials.js';
 import { registerUserDirectoryRoutes } from '../src/routes/admin/userDirectory.js';
+import { registerAccountProfileUpdates } from '../src/routes/admin/userUpdates/profile.js';
+import { registerRoleUpdates } from '../src/routes/admin/userUpdates/roles.js';
 import { authenticateToken } from '../src/auth/middleware.js';
 import { requireRoles } from '../src/middleware/rbac.js';
 const skip = !process.env.VALETUDO_MIGRATION_TEST_PORT && 'Set VALETUDO_MIGRATION_TEST_PORT to use disposable MySQL databases';
@@ -47,6 +49,8 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     accountRouter.use(authenticateToken, requireRoles('ADMIN'));
     registerAccountCredentialRoutes(accountRouter);
     registerUserDirectoryRoutes(accountRouter);
+    registerAccountProfileUpdates(accountRouter);
+    registerRoleUpdates(accountRouter);
     app.use('/api/admin', accountRouter);
     app.use('/qualifications', qualificationsRouter(null, {
         async uploadToS3({ buffer, key }) { stored.set(key, buffer); }, async getBufferFromS3(key) { return stored.get(key); }, async deleteFromS3(key) { stored.delete(key); },
@@ -220,6 +224,43 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     assert.equal(assignment.approved_by, 1);
     await endAppointment(1, assignment.appointment_id, { status: 'revoked', reason: 'Staff assignment ended.' });
     assert.equal((await resolveResponderAccess(emergencyId)).authorized, false);
+
+    const edit = (actor, id, name, options = {}) => request(actor, `/api/admin/users/${id}`, 'PUT', {
+        first_name: 'Fixture', last_name: 'Edited', email: name + '@example.invalid', ...options,
+    });
+    assert.equal((await edit(1, suspendedId, 'inactive', { role_code: 'EMERGENCY_RESPONDER', is_active: true })).status, 200);
+    assert.equal((await resolveResponderAccess(suspendedId)).tier, 'clinical', 'Activation completes an initial assignment for an inactive account');
+    assert.equal((await edit(1, emergencyId, 'emergency', { role_code: 'EMERGENCY_RESPONDER' })).status, 200);
+    assert.equal((await resolveResponderAccess(emergencyId)).appointmentStatus, 'revoked', 'Routine edits preserve revocation');
+    assert.equal((await edit(limitedAdmin, nurseId, 'nurse', { is_qualified_responder: true })).status, 403);
+    assert.equal((await edit(1, nurseId, 'nurse', { is_qualified_responder: 'true' })).status, 400);
+    assert.equal((await edit(responderAdmin, nurseId, 'nurse', { is_qualified_responder: true })).status, 200);
+    const nurseAccess = await resolveResponderAccess(nurseId);
+    assert.equal(nurseAccess.tier, 'clinical');
+    assert.equal((await edit(1, nurseId, 'nurse', { is_qualified_responder: true })).status, 200);
+    assert.equal((await resolveResponderAccess(nurseId)).expiresAt, nurseAccess.expiresAt, 'Repeated saves keep the existing appointment term');
+    assert.equal((await edit(limitedAdmin, nurseId, 'nurse', { is_qualified_responder: false })).status, 403);
+    assert.equal((await edit(1, nurseId, 'nurse', { is_qualified_responder: false })).status, 200);
+    assert.equal((await resolveResponderAccess(nurseId)).appointmentStatus, 'revoked');
+    assert.ok(!(await getResponderAudience()).some(user => user.userId === nurseId));
+    assert.equal((await edit(1, nurseId, 'nurse', { is_qualified_responder: true })).status, 200);
+    assert.equal((await resolveResponderAccess(nurseId)).tier, 'clinical');
+
+    await db.query('UPDATE USERS SET requires_responder_appointment=0 WHERE user_id=?', [doctorId]);
+    assert.equal((await resolveResponderAccess(doctorId)).authorized, true, 'Older doctor accounts retain staged role-based access');
+    assert.equal((await edit(1, doctorId, 'doctor', { is_qualified_responder: false })).status, 200);
+    assert.equal((await resolveResponderAccess(doctorId)).authorized, false, 'Turning the switch off removes staged role-based access');
+    assert.equal((await edit(limitedAdmin, doctorId, 'doctor', { role_code: 'EMERGENCY_RESPONDER' })).status, 403);
+    const changeRole = (actor, id) => request(actor, `/api/admin/users/${id}/role`, 'PATCH', { role_code: 'EMERGENCY_RESPONDER' });
+    assert.equal((await changeRole(limitedAdmin, doctorId)).status, 403);
+    assert.equal((await changeRole(responderAdmin, doctorId)).status, 200);
+    assert.equal((await resolveResponderAccess(doctorId)).tier, 'clinical', 'Promoting to Emergency Responder qualifies the account');
+
+    const legacyResponderId = await createId(1, 'NON_TEACHING', 'legacy-responder');
+    await db.query(`UPDATE USER_ROLES SET role_id=(SELECT role_id FROM ROLES WHERE code='EMERGENCY_RESPONDER') WHERE user_id=?`, [legacyResponderId]);
+    assert.equal((await resolveResponderAccess(legacyResponderId)).isQualifiedResponder, false);
+    assert.equal((await edit(1, legacyResponderId, 'legacy-responder', { role_code: 'EMERGENCY_RESPONDER' })).status, 200);
+    assert.equal((await resolveResponderAccess(legacyResponderId)).isQualifiedResponder, true, 'Saving an existing responder creates an initial assignment');
     // Rehearse an installation that genuinely predates qualification tables.
     for (const sql of [...qualificationTables].reverse()) {
         const table=sql.match(/EXISTS (\w+)/)[1];
