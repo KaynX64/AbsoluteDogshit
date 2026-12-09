@@ -3,6 +3,7 @@ import { T, btnGhost } from '../../theme';
 import Icon from '../../shared/ui/Icon';
 import { I } from './adminIcons';
 import AccountImportDialog from './AccountImportDialog';
+import AccountImportHistoryDialog from './AccountImportHistoryDialog';
 
 interface DatabaseStudioProps {
   canImportAccounts: boolean;
@@ -49,7 +50,11 @@ export default function DatabaseStudio({
   handleDeleteDbRow,
   tableTotalPages,
 }: DatabaseStudioProps) {
-  const [importOpen, setImportOpen] = useState(false);
+  const [importDialog, setImportDialog] = useState<'import' | 'history' | null>(null);
+  function refreshAccounts() {
+    onAccountsImported();
+    if (selectedDbTable) void fetchTableData(selectedDbTable, tablePage, dbSearchFilter);
+  }
   return (
     <div className="admin-bounded-view db-studio">
       <div style={{
@@ -70,7 +75,10 @@ export default function DatabaseStudio({
           </span>
         </div>
         {canImportAccounts && (
-          <button type="button" style={btnGhost} onClick={() => setImportOpen(true)}>Import accounts</button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button type="button" style={btnGhost} onClick={() => setImportDialog('import')}>Import accounts</button>
+            <button type="button" style={btnGhost} onClick={() => setImportDialog('history')}>Import history</button>
+          </div>
         )}
         {isTableReadOnly && (
           <span style={{
@@ -83,11 +91,11 @@ export default function DatabaseStudio({
           </span>
         )}
       </div>
-      {canImportAccounts && importOpen && (
-        <AccountImportDialog isSuper={isSuper} onClose={() => setImportOpen(false)} onImported={() => {
-          onAccountsImported();
-          if (selectedDbTable) void fetchTableData(selectedDbTable, tablePage, dbSearchFilter);
-        }} />
+      {canImportAccounts && importDialog === 'import' && (
+        <AccountImportDialog isSuper={isSuper} onClose={() => setImportDialog(null)} onImported={refreshAccounts} />
+      )}
+      {canImportAccounts && importDialog === 'history' && (
+        <AccountImportHistoryDialog onClose={() => setImportDialog(null)} onUndone={refreshAccounts} />
       )}
 
       <div className="db-studio-body">

@@ -1,9 +1,9 @@
 # DT-08 · IncidentRecords.tsx
 
-Desktop component slice map · [index](../CODESLICE.md) · base commit `93b4172` · check from repo root: `python3 scripts/verify_codeslice.py desktop/docs/codeslice .`
+Desktop component slice map · [index](../CODESLICE.md) · base commit `a32c1d9` · check from repo root: `python3 scripts/verify_codeslice.py desktop/docs/codeslice .`
 
 ## DT-08 · desktop/src/features/emergency/IncidentRecords.tsx
-**LOC:** 994 · **Anchor commit:** working tree · **Role:** Admin view of documented SOS incidents: searchable list, server PDF preview, save and print (MinIO archive)
+**LOC:** 995 · **Anchor commit:** working tree · **Role:** Admin view of documented SOS incidents: searchable list, server PDF preview, save and print (MinIO archive)
 **Mounted by:** AdminConsole.tsx L1371 (activeTab === 'incidents')
 **API surface:** GET /api/emergency/incident-reports?search= (L66, L68) · GET /api/emergency/incident-reports/:reportId/pdf (L109)
 **Socket events:** on emergency:incident_reported -> refetch records (L97)
@@ -27,9 +27,9 @@ Desktop component slice map · [index](../CODESLICE.md) · base commit `93b4172`
 | 14 | 448-520 | No Incident Records Found | independently scrollable report list with loading, error, and empty states |
 | 15 | 521-593 | Archived in MinIO | record card top row: IR-#### and SOS-#### badges, MinIO archive chip, resolved timestamp |
 | 16 | 594-660 | Save PDF | card actions: View (handleView), Save PDF (handleSavePdf), Print (handlePrintPdf); isWorking disable |
-| 17 | 661-736 | Incident Narrative | card details grid: patient col (name, ID, affiliation, phone), incident narrative clamp, responder meta |
-| 18 | 737-789 | <Dialog | view modal using the shared native dialog, IR badge, patient title, resolved/documented-by meta |
-| 19 | 790-888 | PDF Document | modal toolbar: PDF Document / Incident Summary tab pills, Save PDF, Print, close buttons |
-| 20 | 889-926 | printIframeRef | preview tab: retrieving-PDF spinner, PDF error + Retry, blob-URL iframe (printIframeRef) |
-| 21 | 927-962 | Dispatch & Resolution Timeline | details tab: Patient Identification grid; Dispatch & Resolution Timeline (SOS, ack, GPS) |
-| 22 | 963-994 | Incident Narrative & Findings | details tab: narrative + treatment blocks; modal and component close |
+| 17 | 661-737 | Incident Narrative | card details grid with wrapping text, narrative clamp and responder metadata |
+| 18 | 738-790 | <Dialog | view modal using the shared native dialog, IR badge, patient title, resolved/documented-by meta |
+| 19 | 791-889 | PDF Document | modal toolbar: PDF Document / Incident Summary tab pills, Save PDF, Print, close buttons |
+| 20 | 890-927 | printIframeRef | preview tab: retrieving-PDF spinner, PDF error + Retry, blob-URL iframe (printIframeRef) |
+| 21 | 928-963 | Dispatch & Resolution Timeline | details tab: Patient Identification grid; Dispatch & Resolution Timeline (SOS, ack, GPS) |
+| 22 | 964-995 | Incident Narrative & Findings | details tab: wrapping narrative and treatment text; modal and component close |

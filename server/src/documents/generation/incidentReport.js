@@ -82,8 +82,8 @@ export async function generateAndStoreIncidentReportPDF(reportId, database = poo
       report: {
         resolved_at: r.resolved_at,
         created_at: r.created_at,
-        incident_details: r.incident_details,
-        treatment_notes: r.treatment_notes,
+        incident_details: decrypt(r.incident_details),
+        treatment_notes: decrypt(r.treatment_notes),
       },
       documented_by: {
         first_name: r.doc_first_name,

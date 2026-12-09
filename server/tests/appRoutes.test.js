@@ -67,13 +67,15 @@ after(async () => {
 });
 
 // Make an HTTP request to the test API with an optional signed session and JSON body.
-const request = (path, { roles, userId = 21, method = 'GET', headers = {}, json, signal } = {}) => {
+const request = (path, { roles, userId = 21, method = 'GET', headers = {}, body, json, signal } = {}) => {
   if (roles) {
     const token = jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
     headers = { ...headers, authorization: 'Bearer ' + token };
   }
-  const body = json === undefined ? undefined : JSON.stringify(json);
-  if (body !== undefined) headers = { ...headers, 'content-type': 'application/json' };
+  if (json !== undefined) {
+    body = JSON.stringify(json);
+    headers = { ...headers, 'content-type': 'application/json' };
+  }
   return fetch(baseUrl + path, { method, headers, body, signal });
 };
 
@@ -921,6 +923,49 @@ test('the feature routes are mounted behind authentication', async () => {
   }
 });
 
+test('the administrative incident archive returns readable notes only with archive access', async t => {
+  const { encrypt } = await import('../src/utils/cryptoVault.js');
+  const timestamp = new Date('2026-11-20T08:00:00.000Z');
+  const encryptedReport = {
+    report_id: 7, alert_id: 8, patient_user_id: 29, patient_role: 'STUDENT',
+    created_at: timestamp, resolved_at: timestamp, alert_created_at: timestamp,
+    incident_details: encrypt('Fixture narrative'), treatment_notes: encrypt('Fixture treatment'),
+    latitude: null, longitude: null,
+  };
+  const audit = [];
+  let archiveReads = 0;
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.includes('FROM INCIDENT_REPORTS ir')) {
+      archiveReads++;
+      return [[encryptedReport, {
+        ...encryptedReport, report_id: 6, incident_details: 'Legacy narrative', treatment_notes: null,
+      }, { ...encryptedReport, report_id: 5, incident_details: 'enc:v2:malformed' }]];
+    }
+    if (sql.includes('FROM ADMIN_PERMISSIONS')) {
+      return [params[0] === 21 ? [{ code: 'INCIDENT_RECORDS_VIEW' }] : []];
+    }
+    if (sql.includes('FROM USERS')) return [[{ is_active: 1, deleted_at: null, session_version: 1 }]];
+    assert.match(sql, /INSERT INTO PHI_ACCESS_LOGS/);
+    audit.push(params);
+    return [{ insertId: 1 }];
+  });
+  const path = '/api/emergency/incident-reports';
+  const denied = await request(path, { roles: ['ADMIN'], userId: 22 });
+  assert.equal(denied.status, 403);
+  await denied.json();
+  assert.equal(archiveReads, 0);
+  const allowed = await request(path, { roles: ['ADMIN'] });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get('cache-control'), 'no-store');
+  const rows = await allowed.json();
+  assert.deepEqual(rows.slice(0, 2).map(row => [row.incidentDetails, row.treatmentNotes]), [
+    ['Fixture narrative', 'Fixture treatment'], ['Legacy narrative', null],
+  ]);
+  assert.match(rows[2].incidentDetails, /INTEGRITY VERIFICATION FAILED/);
+  assert.doesNotMatch(JSON.stringify(rows), /enc:v2:/);
+  assert.deepEqual(audit.map(params => params.slice(0, 5)), [[21, null, 'INCIDENT_REPORTS', 0, 'Incident archive list']]);
+});
+
 test('structured prescribing capabilities are clinician-only and the disabled rollout flag prevents issuance', async t => {
   const prior = process.env.STRUCTURED_PRESCRIBING_ENABLED;
   t.after(() => { if (prior == null) delete process.env.STRUCTURED_PRESCRIBING_ENABLED; else process.env.STRUCTURED_PRESCRIBING_ENABLED = prior; });
@@ -989,6 +1034,147 @@ test('Database Studio enforces its grant and blocks protected writes before open
       assert.match((await security.json()).error, /Super Admin/);
     }
   }
+});
+
+test('CSV import uses email passwords for patients and generates passwords for staff and administrators', async t => {
+  const patientEmails = ['Short@example.test', `${'é'.repeat(37)}Long@example.test`];
+  const staffEmails = ['staff@example.test', 'admin@example.test'];
+  const file = ['first_name,last_name,email,role_code,student_no,license_no',
+    ...patientEmails.map((email, index) => `CSV,Student,  ${email}  ,STUDENT,CSV-${index},`),
+    `CSV,Nurse,${staffEmails[0]},NURSE,,CSV-NURSE`, `CSV,Admin,${staffEmails[1]},ADMIN,,`].join('\n');
+  const users = new Map();
+  const audit = [];
+  async function query(sql, params) {
+    if (sql.startsWith('SELECT is_active, deleted_at')) return [[{ is_active: 1 }]];
+    if (sql.includes('FROM ADMIN_PERMISSIONS') || sql.includes('SELECT ap.code FROM USERS')) {
+      return [[{ code: 'SUPER_ADMIN' }]];
+    }
+    if (sql.startsWith('SELECT role_id, code FROM ROLES')) {
+      return [[{ role_id: 1, code: 'STUDENT' }, { role_id: 2, code: 'NURSE' }, { role_id: 3, code: 'ADMIN' }]];
+    }
+    if (sql.includes('FROM ROLES')) return [[{ code: 'STUDENT' }]];
+    if (sql.includes('JSON_TABLE') || sql.startsWith('SELECT preview_token') || sql.includes('is_qualified_responder')) return [[]];
+    if (sql.includes('FROM USERS WHERE email')) return [[users.get(params[0])].filter(Boolean)];
+    if (sql.startsWith('INSERT INTO USERS')) {
+      const [email, password_hash, first_name, last_name] = params;
+      const user_id = 100 + users.size;
+      users.set(email.toLowerCase(), { user_id, email, password_hash, first_name, last_name,
+        is_active: 1, deleted_at: null, session_version: 1 });
+      return [{ insertId: user_id }];
+    }
+    if (sql.includes('FROM AUDIT_CHAIN_STATE')) return [[{ last_entry_hash: '0'.repeat(64) }]];
+    if (sql.startsWith('INSERT INTO AUDIT_LOGS')) audit.push(params[5]);
+    return [{ insertId: 1 }];
+  }
+  t.mock.method(pool, 'query', query);
+  t.mock.method(pool, 'getConnection', async () => ({ query, async beginTransaction() {}, async commit() {}, release() {} }));
+
+  const send = (action, confirmation = {}) => {
+    const body = new FormData();
+    body.set('csv', new Blob([file]), 'students.csv');
+    for (const [key, value] of Object.entries(confirmation)) body.set(key, value);
+    return request(`/api/admin/db/account-import/${action}`, { roles: ['ADMIN'], method: 'POST', body });
+  };
+  const preview = await send('preview');
+  assert.equal(preview.status, 200);
+  const { batchId, previewToken } = await preview.json();
+  const commit = await send('commit', { batchId, previewToken });
+  const result = await commit.json();
+  assert.equal(commit.status, 201, result.error);
+  assert.equal(result.count, 4);
+  const [shortPatient, longPatient, nurse, admin] = result.credentials;
+  assert.deepEqual([shortPatient, longPatient], patientEmails.map(email => ({ email, password: email })));
+  assert.deepEqual([nurse.email, admin.email], staffEmails);
+  assert.notEqual(nurse.password, admin.password);
+  for (const { email, password } of [nurse, admin]) {
+    assert.notEqual(email, password);
+    assert.ok(await bcrypt.compare(password, users.get(email).password_hash));
+    assert.equal(await bcrypt.compare(email, users.get(email).password_hash), false);
+  }
+
+  const signIn = json => request('/api/auth/mobile/password', { method: 'POST', json });
+  for (const credentials of [shortPatient, longPatient]) {
+    assert.equal((await signIn(credentials)).status, 200);
+  }
+  assert.equal((await signIn({ ...longPatient, password: longPatient.password + 'wrong' })).status, 401);
+  assert.equal(audit.length, 6);
+  assert.ok(audit.every(entry => result.credentials.every(({ password }) => !entry.includes(password))));
+});
+
+test('import history limits visibility and undo archives the verified batch only once', async t => {
+  const batchId = 'c49ff009-88c3-4aab-8b54-99b07ff1b8a1';
+  const path = '/api/admin/db/account-import/batches';
+  const batch = { importerId: '44', batchId, fileName: 'roster.csv', count: 1, createdAt: new Date(), undoneAt: null };
+  const changes = [];
+  let count = batch.count;
+  let memberId = 21;
+  const permissions = actorId => (actorId === 22 ? ['SUPER_ADMIN'] : ['DATABASE_MANAGE', 'USERS_MANAGE'])
+    .map(code => ({ code }));
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (sql.startsWith('SELECT is_active, deleted_at')) return [[{ is_active: 1 }]];
+    if (sql.includes('FROM ADMIN_PERMISSIONS')) return [permissions(params[0])];
+    assert.match(sql, /FROM ACCOUNT_IMPORT_BATCHES/);
+    return [params.length === 2 || String(params[0]) === batch.importerId ? [batch] : []];
+  });
+  t.mock.method(pool, 'getConnection', async () => ({
+    async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
+    async query(sql, params) {
+      if (sql.includes('SELECT ap.code FROM USERS')) return [permissions(params[0])];
+      if (sql.startsWith('SELECT account_count, undone_at')) {
+        assert.deepEqual(params, ['44', batchId]);
+        return [[{ account_count: count, undone_at: batch.undoneAt }]];
+      }
+      if (sql.includes('FROM AUDIT_LOGS')) {
+        assert.deepEqual(params, ['44', batchId]);
+        return [[{ record_id: memberId }]];
+      }
+      if (sql.startsWith('SELECT user_id, is_active FROM USERS')) {
+        assert.deepEqual(params, [[21]]);
+        return [[{ user_id: 21, is_active: 1 }]];
+      }
+      if (sql.includes('FROM USER_ROLES ur JOIN ROLES r')) return [[{ user_id: 21 }]];
+      if (sql.startsWith('UPDATE USERS')) {
+        assert.deepEqual(params, [[21]]);
+        changes.push('archive');
+      }
+      if (sql.startsWith('DELETE FROM DEVICE_TOKENS')) {
+        assert.deepEqual(params, [[21]]);
+        changes.push('devices');
+      }
+      if (sql.includes('FROM AUDIT_CHAIN_STATE')) return [[{ last_entry_hash: '0'.repeat(64) }]];
+      if (sql.startsWith('INSERT INTO AUDIT_LOGS')) {
+        assert.equal(params[3], 21);
+        assert.equal(JSON.parse(params[5]).batch_id, batchId);
+        changes.push('audit');
+      }
+      if (sql.startsWith('UPDATE ACCOUNT_IMPORT_BATCHES')) {
+        batch.undoneAt = new Date();
+        changes.push('receipt');
+      }
+      return [{ insertId: 1 }];
+    },
+  }));
+
+  const listing = userId => request(path, { roles: ['ADMIN'], userId });
+  const undo = userId => request(`${path}/44/${batchId}/undo`, { roles: ['ADMIN'], userId, method: 'POST' });
+  assert.deepEqual(await (await listing(21)).json(), { batches: [], hasMore: false });
+  assert.equal((await (await listing(44)).json()).batches[0].batchId, batchId);
+  const history = await listing(22);
+  assert.equal(history.headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await history.json()).batches, [{ ...batch, createdAt: batch.createdAt.toISOString() }]);
+  assert.equal((await undo(21)).status, 404);
+  assert.equal((await undo(44)).status, 403);
+  count = 2;
+  assert.equal((await undo(22)).status, 409);
+  count = 1;
+  memberId = 22;
+  assert.equal((await undo(22)).status, 409);
+  assert.deepEqual(changes, []);
+  memberId = 21;
+  assert.deepEqual(await (await undo(22)).json(), { replayed: false });
+  assert.deepEqual(await (await undo(22)).json(), { replayed: true });
+  assert.deepEqual(changes, ['archive', 'devices', 'audit', 'receipt']);
+  assert.ok((await (await listing(22)).json()).batches[0].undoneAt);
 });
 
 // Verify that Database Studio masks password hashes and logs PHI reads.

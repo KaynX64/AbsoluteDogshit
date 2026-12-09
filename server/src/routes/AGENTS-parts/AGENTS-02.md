@@ -12,6 +12,8 @@ The admin directory lists archived accounts with `GET /users?archived=true`. Its
 
 Account import uses multipart `POST /api/admin/db/account-import/preview` and `/commit`, gated by `DATABASE_MANAGE` and `USERS_MANAGE`. Commit rechecks live permissions and writes the batch and receipt atomically. [Desktop import workflow](../../../../desktop/README.md#import-accounts-from-csv)
 
+`GET /api/admin/db/account-import/batches` lists completed imports. `POST /api/admin/db/account-import/batches/:importerId/:batchId/undo` locks the receipt, verifies its membership from the original audit entries and soft-archives that batch in one transaction. The same grants apply. Limited Admins see their own imports. Super Admins can undo other imports and archive administrator accounts. Self-archive is blocked. The receipt remains available for idempotent undo retries.
+
 Super Admins can grant `INCIDENT_RECORDS_VIEW` during Limited Admin creation or by editing grants. The administrative incident archive and its PDF route require the admin archive grant without responder qualification. Administrator requests through the document PDF route use the same grant; that route also serves patients their own report. Operational history/report routes, pending-report reads, report prefill and filing retain live responder and clinical-tier guards; the community tier may only acknowledge active incidents. Responder prefill returns the filed report ID so the popup can close when someone has already filed it.
 
 ## Handler checklist

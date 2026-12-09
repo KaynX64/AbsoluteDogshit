@@ -9,6 +9,38 @@ const profileDefaults = [
   ['position', 'Position'], ['specialty', 'Specialty'],
 ] as const;
 const previewPageSize = 50;
+const collapsedHealthProfiles = { openByDefault: false, exceptions: new Set<number>() };
+type ImportRole = keyof typeof contract.profileFields;
+
+const sampleProfiles: Record<ImportRole, Record<string, string>> = {
+  STUDENT: { student_no: '2026-001', course: 'BS Information Technology', year_level: '1' },
+  FACULTY: { faculty_no: 'FAC-001', department: 'College of Computing', position: 'Instructor' },
+  NON_TEACHING: { employee_no: 'EMP-001', department: 'Student Services', position: 'Office Assistant' },
+  NURSE: { license_no: '000101', department: 'Campus Clinic', specialty: 'School Nursing' },
+  DOCTOR: { license_no: '000102', department: 'Campus Clinic', specialty: 'Family Medicine' },
+  DENTIST: { license_no: '000103', department: 'Campus Clinic', specialty: 'General Dentistry' },
+  EMERGENCY_RESPONDER: { department: 'Emergency Response', specialty: 'First Aid' },
+  ADMIN: { admin_no: 'ADM-001', department: 'Clinic Administration', specialty: 'Account Management' },
+};
+const sampleHealthProfile = {
+  blood_type: 'O+', height: '165', weight: '60', allergies: 'Sample allergy', chronic_conditions: '',
+  sex: 'FEMALE', date_of_birth: '2004-06-15', emergency_contact_name: 'Sample Contact', emergency_contact_phone: '09000000000',
+};
+const healthProfileLabels: Record<string, string> = {
+  blood_type: 'Blood type',
+  height: 'Height (cm)',
+  weight: 'Weight (kg)',
+  allergies: 'Allergies',
+  chronic_conditions: 'Chronic conditions',
+  sex: 'Sex',
+  date_of_birth: 'Date of birth',
+  emergency_contact_name: 'Emergency contact name',
+  emergency_contact_phone: 'Emergency contact phone',
+};
+
+function csvCell(value: string) {
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
 
 interface PreviewRow {
   line: number;
@@ -20,6 +52,8 @@ interface PreviewRow {
     role: string;
     active?: boolean;
     profile?: Record<string, string | number | null>;
+    healthProfile?: Record<string, string | number | null>;
+    hasHealthProfile?: boolean;
   } | null;
 }
 
@@ -53,6 +87,8 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
   const [defaults, setDefaults] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewPage, setPreviewPage] = useState(0);
+  const [showErrorsOnly, setShowErrorsOnly] = useState(false);
+  const [healthProfiles, setHealthProfiles] = useState(collapsedHealthProfiles);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [pending, setPending] = useState<'preview' | 'commit' | null>(null);
   const [error, setError] = useState('');
@@ -60,9 +96,17 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
+  const selectedRole = (defaults.role_code ?? '') as ImportRole | '';
+  const availableRoles = (contract.roles as ImportRole[]).filter(role => isSuper || role !== 'ADMIN');
+  const roleFields = selectedRole ? contract.profileFields[selectedRole] : undefined;
+  const visibleProfileDefaults = profileDefaults.filter(([field]) => !roleFields || roleFields.includes(field));
+  const templateIncludesHealth = !selectedRole || contract.patientRoles.includes(selectedRole);
+
   function clearPreview() {
     setPreview(null);
     setPreviewPage(0);
+    setShowErrorsOnly(false);
+    setHealthProfiles(collapsedHealthProfiles);
     setError('');
     setRetry(false);
   }
@@ -70,6 +114,26 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
   function setDefault(field: string, value: string) {
     setDefaults(current => ({ ...current, [field]: value }));
     clearPreview();
+  }
+
+  function downloadTemplate() {
+    const accountColumns = roleFields
+      ? contract.columns.filter(column => contract.commonColumns.includes(column) || roleFields.includes(column))
+      : contract.columns;
+    const columns = templateIncludesHealth ? [...accountColumns, ...contract.healthProfileColumns] : accountColumns;
+    const suffix = roleFields ? `-${selectedRole.toLowerCase().replaceAll('_', '-')}` : '';
+    const roles = selectedRole && roleFields ? [selectedRole] : availableRoles;
+    const examples = roles.map(role => {
+      const sample: Record<string, string> = {
+        first_name: 'Sample', last_name: 'Account',
+        email: `sample.${role.toLowerCase().replaceAll('_', '-')}@example.invalid`,
+        role_code: role, is_active: 'suspended', ...sampleProfiles[role],
+        ...(contract.patientRoles.includes(role) ? sampleHealthProfile : {}),
+      };
+      return columns.map(column => csvCell(sample[column] ?? '')).join(',');
+    });
+    const csv = [columns.join(','), ...examples].join('\r\n') + '\r\n';
+    downloadFile(`healthlink-account-template${suffix}.csv`, csv, 'text/csv;charset=utf-8');
   }
 
   async function submit(step: 'preview' | 'commit') {
@@ -81,7 +145,8 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
     if (step === 'preview') clearPreview();
     const body = new FormData();
     body.set('csv', file);
-    body.set('defaults', JSON.stringify(defaults));
+    const profileValues = Object.fromEntries(visibleProfileDefaults.map(([field]) => [field, defaults[field] ?? '']));
+    body.set('defaults', JSON.stringify({ role_code: selectedRole, is_active: defaults.is_active ?? '', ...profileValues }));
     if (step === 'commit' && preview?.batchId && preview.previewToken) {
       body.set('batchId', preview.batchId);
       body.set('previewToken', preview.previewToken);
@@ -98,6 +163,7 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
         if (Array.isArray(data.rows)) {
           setPreview({ rows: data.rows });
           setPreviewPage(0);
+          setHealthProfiles(collapsedHealthProfiles);
         }
         if (step === 'commit') {
           setRetry(response.status >= 500);
@@ -128,21 +194,43 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
   }
 
   const rows = preview?.rows ?? [];
-  const previewStart = previewPage * previewPageSize;
-  const pageRows = rows.slice(previewStart, previewStart + previewPageSize);
-  const { adminCount, activeCount, invalidCount } = useMemo(() => {
-    const totals = { adminCount: 0, activeCount: 0, invalidCount: 0 };
+  const { adminCount, activeCount, invalidRows, healthProfileCount } = useMemo(() => {
+    const totals = { adminCount: 0, activeCount: 0, invalidRows: [] as PreviewRow[], healthProfileCount: 0 };
     for (const row of preview?.rows ?? []) {
       if (row.account?.role === 'ADMIN') totals.adminCount++;
       if (row.account?.active) totals.activeCount++;
-      if (row.errors.length) totals.invalidCount++;
+      if (row.account?.healthProfile) totals.healthProfileCount++;
+      if (row.errors.length) totals.invalidRows.push(row);
     }
     return totals;
   }, [preview]);
+  const filteredRows = showErrorsOnly ? invalidRows : rows;
+  const previewStart = previewPage * previewPageSize;
+  const pageRows = filteredRows.slice(previewStart, previewStart + previewPageSize);
+  const allHealthProfilesOpen = healthProfiles.openByDefault
+    ? healthProfiles.exceptions.size === 0
+    : healthProfiles.exceptions.size === healthProfileCount;
+  const healthProfilesAction = allHealthProfilesOpen ? 'Collapse all' : 'Expand all';
+
+  function toggleHealthProfile(line: number) {
+    setHealthProfiles(current => {
+      const exceptions = new Set(current.exceptions);
+      if (!exceptions.delete(line)) exceptions.add(line);
+      return { ...current, exceptions };
+    });
+  }
+
   const busy = pending !== null;
+  const profileInputs = visibleProfileDefaults.map(([field, label]) => (
+    <label key={field}>{label}
+      <input name={field} style={inputStyle} value={defaults[field] ?? ''} onChange={e => setDefault(field, e.target.value)}
+        type={field === 'year_level' ? 'number' : 'text'} min={1} max={6} maxLength={100} />
+    </label>
+  ));
+  const configuredProfileCount = visibleProfileDefaults.filter(([field]) => defaults[field]?.trim()).length;
 
   return (
-    <Dialog label="Import accounts" size="wide" busy={busy} onDismiss={onClose}>
+    <Dialog label="Import accounts" size="wide" className="account-import-dialog" busy={busy} onDismiss={onClose}>
       <div className="modal-card account-import">
         <div className="dialog-header">
           <h2 tabIndex={-1} data-dialog-initial>Import accounts</h2>
@@ -172,18 +260,19 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
                     setFile(event.target.files?.[0] ?? null);
                   }} />
                 </label>
-                <button type="button" style={btnGhost} onClick={() => downloadFile(
-                  'healthlink-account-template.csv', contract.columns.join(',') + '\r\n', 'text/csv;charset=utf-8',
-                )}>Download CSV template</button>
+                <button type="button" style={btnGhost} onClick={downloadTemplate}>Download CSV template</button>
               </div>
+              <p>Replace the template’s sample rows before importing.
+                {templateIncludesHealth && ' For patient rows, enter height in cm and weight in kg.'}
+              </p>
               <fieldset className="account-import-defaults" disabled={busy}>
                 <legend>Batch defaults</legend>
                 <p>Defaults fill applicable blank cells.</p>
                 <div className="account-import-fields">
                   <label>Role
-                    <select style={inputStyle} value={defaults.role_code ?? ''} onChange={e => setDefault('role_code', e.target.value)}>
+                    <select name="role_code" style={inputStyle} value={selectedRole} onChange={e => setDefault('role_code', e.target.value)}>
                       <option value="">Use CSV</option>
-                      {contract.roles.filter(role => isSuper || role !== 'ADMIN').map(role => (
+                      {availableRoles.map(role => (
                         <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>
                       ))}
                     </select>
@@ -195,31 +284,75 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
                       <option value="suspended">Suspended</option>
                     </select>
                   </label>
-                  {profileDefaults.map(([field, label]) => (
-                    <label key={field}>{label}
-                      <input style={inputStyle} value={defaults[field] ?? ''} onChange={e => setDefault(field, e.target.value)}
-                        type={field === 'year_level' ? 'number' : 'text'} min={1} max={6} maxLength={100} />
-                    </label>
-                  ))}
+                  {selectedRole && profileInputs}
                 </div>
+                {!selectedRole && (
+                  <details className="account-import-mixed-defaults">
+                    <summary>Profile defaults for mixed roles{configuredProfileCount > 0 && ` (${configuredProfileCount} set)`}</summary>
+                    <div className="account-import-fields">{profileInputs}</div>
+                  </details>
+                )}
               </fieldset>
               {preview && (
                 <section aria-label="Account import preview">
-                  <p role="status">
-                    <strong>{rows.length} rows</strong> · {activeCount} active · {adminCount} administrators · {invalidCount} with errors
-                  </p>
+                  <div className="account-import-preview-toolbar">
+                    <p role="status">
+                      <strong>{rows.length} rows</strong> · {activeCount} active · {adminCount} administrators · {invalidRows.length} with errors
+                    </p>
+                    <div className="account-import-preview-actions">
+                      <label>
+                        <input type="checkbox" checked={showErrorsOnly} onChange={event => {
+                          setShowErrorsOnly(event.target.checked);
+                          setPreviewPage(0);
+                        }} />
+                        Show errors only
+                      </label>
+                      {healthProfileCount > 0 && (
+                        <button type="button" style={btnGhost} aria-label={`${healthProfilesAction} health profiles`}
+                          onClick={() => setHealthProfiles({ openByDefault: !allHealthProfilesOpen, exceptions: new Set() })}>
+                          {healthProfilesAction}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                   {adminCount > 0 && <p>Imported administrators start without grants. Active administrators can sign in. Assign grants in Users &amp; roles.</p>}
-                  <div className="account-import-preview" tabIndex={0} role="region" aria-label="Preview rows">
+                  <div key={`${showErrorsOnly}-${previewPage}`}
+                    className="account-import-preview" tabIndex={0} role="region" aria-label="Preview rows">
                     <table>
                       <thead><tr><th>CSV line</th><th>Account</th><th>Role and status</th><th>Profile</th><th>Validation</th></tr></thead>
                       <tbody>
+                        {showErrorsOnly && filteredRows.length === 0 && (
+                          <tr><td colSpan={5}><span role="status">No rows with errors.</span></td></tr>
+                        )}
                         {pageRows.map(({ line, account, errors }) => (
                           <tr key={line}>
                             <td>{line}</td>
                             <td>{account && <><strong>{account.firstName} {account.lastName}</strong><br />{account.email}</>}</td>
                             <td>{account?.role.replaceAll('_', ' ')}{account?.active !== undefined && (account.active ? ' · Active' : ' · Suspended')}</td>
-                            <td>{Object.entries(account?.profile ?? {}).filter(([, value]) => value !== null)
-                              .map(([key, value]) => <div key={key}>{key.replaceAll('_', ' ')} · {value}</div>)}</td>
+                            <td>
+                              {Object.entries(account?.profile ?? {}).filter(([, value]) => value !== null)
+                                .map(([key, value]) => <div key={key}>{key.replaceAll('_', ' ')} · {value}</div>)}
+                              {account?.healthProfile ? (
+                                <details className="account-import-health-preview"
+                                  open={healthProfiles.openByDefault !== healthProfiles.exceptions.has(line)}>
+                                  <summary onClick={event => {
+                                    event.preventDefault();
+                                    toggleHealthProfile(line);
+                                  }}>Health profile</summary>
+                                  <dl>
+                                    {contract.healthProfileColumns.map(field => {
+                                      const value = account.healthProfile?.[field];
+                                      return value == null ? null : (
+                                        <div key={field}>
+                                          <dt>{healthProfileLabels[field]}</dt>
+                                          <dd>{value}</dd>
+                                        </div>
+                                      );
+                                    })}
+                                  </dl>
+                                </details>
+                              ) : account?.hasHealthProfile && <div>Health profile included</div>}
+                            </td>
                             <td style={{ color: errors.length ? T.danger : undefined }}>
                               {errors.length ? errors.map(message => <div key={message}>{message}</div>) : 'Ready'}
                             </td>
@@ -228,12 +361,12 @@ export default function AccountImportDialog({ onClose, onImported, isSuper }: {
                       </tbody>
                     </table>
                   </div>
-                  {rows.length > previewPageSize && (
+                  {filteredRows.length > previewPageSize && (
                     <nav className="account-import-pagination" aria-label="Preview pagination">
                       <button type="button" style={btnGhost} disabled={!previewPage}
                         onClick={() => setPreviewPage(page => page - 1)}>Previous rows</button>
-                      <span>Rows {previewStart + 1}–{previewStart + pageRows.length} of {rows.length}</span>
-                      <button type="button" style={btnGhost} disabled={previewStart + pageRows.length >= rows.length}
+                      <span>Rows {previewStart + 1}–{previewStart + pageRows.length} of {filteredRows.length}</span>
+                      <button type="button" style={btnGhost} disabled={previewStart + pageRows.length >= filteredRows.length}
                         onClick={() => setPreviewPage(page => page + 1)}>Next rows</button>
                     </nav>
                   )}

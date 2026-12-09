@@ -19,3 +19,4 @@ Follow the [migration rollout and recovery guide](MIGRATION-PLAN.md) before appl
 - Migration 022 adds a session version, durable individual revocations, explicit legacy Super Admin grants and CLINICAL_SYNC. See [production rollout](PRODUCTION-SECURITY.md).
 - Migration 023 adds a private receipt table for Database Studio CSV account imports. Receipts store the importing actor, signed batch identifier and account count. Apply it before deploying the updated desktop import workflow.
 - Migration 024 widens the receipt account count for larger CSV imports. Existing receipts carry forward.
+- Migration 025 adds CSV filenames and undo status to import receipts. Earlier batches remain available in history by batch ID and date. Apply it before enabling the updated Database Studio import history.

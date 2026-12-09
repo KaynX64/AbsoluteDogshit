@@ -6,6 +6,7 @@ import { inTransaction } from '../db/transaction.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { evaluatePasswordStrength } from '../utils/passwordPolicy.js';
 import { removePushDevice } from '../emergency/deviceDelivery.js';
+import { verifyPassword } from './passwordHash.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // CHANGE PASSWORD
@@ -63,14 +64,14 @@ export async function changePassword(req, res, io) {
     }
 
     // ── Verify current password ─────────────────────────────────────
-    const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
+    const isMatch = await verifyPassword(currentPassword, user.password_hash);
 
     if (!isMatch) {
       return res.status(400).json({ error: 'Incorrect current password.' });
     }
 
     // Prevent trivial rotation (new == old)
-    if (await bcrypt.compare(newPassword, user.password_hash)) {
+    if (await verifyPassword(newPassword, user.password_hash)) {
       return res.status(400).json({
         error: 'New password must be different from your current password.',
       });

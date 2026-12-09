@@ -64,7 +64,7 @@ The account editor separates the responder and immunization panels with a 20px g
 
 Database Studio, account lists, Privacy & audit, and Incident Records keep their controls visible at desktop window sizes. Scroll within a table, the System tables list, or the incident list to see more records. Database Studio's pagination stays below the table.
 
-Administrators can review **Incident Records** and its PDFs without a responder appointment. Super Admins have archive access; Limited Admins need `INCIDENT_RECORDS_VIEW`. Live alerts, operational history, responder report workflows and emergency actions still require the applicable responder qualification.
+Administrators can review **Incident Records** and its PDFs without a responder appointment. The list and **Incident Summary** display the saved narratives and treatment notes. Super Admins have archive access; Limited Admins need `INCIDENT_RECORDS_VIEW`. Live alerts, operational history, responder report workflows and emergency actions still require the applicable responder qualification.
 
 Users & roles uses compact role/status dropdowns alongside the Qualified responders filter and sorting control to leave more room for accounts. Active and Archived accounts share smaller search controls and wider, horizontally scrollable table columns. Expand **About account permissions** below the active list for the permissions explanation.
 
@@ -94,11 +94,15 @@ Three alternating packaged runs reduced initial JavaScript from 770 KB to 336 KB
 
 ### Import accounts from CSV
 
-In **Database Studio → Import accounts**, download the CSV template, fill it out, and choose the completed UTF-8 file. Each row supplies the name, email and any required student or faculty number or PRC license. Preserve leading zeros in institutional identifiers when editing the file.
+In **Database Studio → Import accounts**, select a role to download its template with one example, or choose **Use CSV** for the full template with examples of the roles you can import. Replace the sample rows with your account details and choose the completed UTF-8 file. A blank `role_code` uses the selected default role. Each row supplies the name, email and any required student or faculty number or PRC license. Preserve leading zeros in institutional identifiers when editing the file.
 
-Set batch defaults for blank role, status and applicable profile fields, then choose **Preview import**. Use the preview page controls to review resolved accounts and row errors in large files. Correct errors and preview again. A successful confirmation creates the entire batch and shows the initial passwords for download. The list is available until the success dialog closes. If the list is lost, use the password reset action in **Users & roles**.
+Student, Faculty and Non-Teaching templates include optional patient health columns for blood type, height in cm, weight in kg, allergies, chronic conditions, sex, date of birth (`YYYY-MM-DD`), and emergency contact details. Enter these values per person. In a mixed-role CSV, leave these columns blank for other roles. The preview flags invalid entries. Expand **Health profile** in a patient's row or choose **Expand all** to review the values across all preview pages.
+
+Choose a default role to see its profile fields, or choose **Use CSV** and expand **Profile defaults for mixed roles** to set defaults for several roles. CSV cells with values take precedence over batch defaults. Choose **Preview import** and use the page controls to review resolved accounts. Select **Show errors only** to find rows with validation errors and see their original CSV line numbers. Correct errors and preview again. A successful confirmation creates the entire batch. Student, faculty, and non-teaching accounts use their exact email address as the initial password. Administrator, nurse, doctor, dentist, and emergency responder accounts receive random initial passwords. Download the password list before closing the success dialog. Use **Users & roles** to reset a password.
 
 Import requires both Database Studio and account management access. Only a Super Admin can import administrator accounts. Imported administrators follow their CSV or batch status and start without grants. A Super Admin can assign grants in **Users & roles**.
+
+Open **Database Studio → Import history** to unload a completed CSV batch. Select **Undo import** beside the file and confirm. Older batches display a batch ID and import time. Undo archives only the accounts created by the selected import and ends their sessions. Clinical and audit records are retained, and archived email addresses and institutional IDs stay reserved. Limited Admins with import access can undo their own batches. Super Admins can undo other administrators' batches. An administrator can only undo a batch containing an administrator account if they are a Super Admin and the batch excludes their own account.
 
 ## Offline storage
 

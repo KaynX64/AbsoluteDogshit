@@ -3,6 +3,7 @@
 import { pool } from '../../../db/pool.js';
 import { authenticateToken } from '../../../auth/middleware.js';
 import { requireIncidentRecordsView } from '../../../emergency/incidentRecordAccess.js';
+import { decrypt } from '../../../utils/cryptoVault.js';
 import { logPhiAccess } from '../../../utils/phiLogger.js';
 import { generateAndStoreIncidentReportPDF } from '../../../documents/documentService.js';
 import { getBufferFromS3 } from '../../../utils/s3Vault.js';
@@ -16,6 +17,7 @@ export function registerIncidentArchiveRoutes(router) {
   // ===========================================================================
   // List filed incident reports available to authorized callers.
   router.get('/incident-reports', authenticateToken, requireIncidentRecordsView, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
@@ -71,14 +73,23 @@ export function registerIncidentArchiveRoutes(router) {
 
       const [rows] = await pool.query(query, params);
 
+      if (rows.length) {
+        await logPhiAccess({
+          viewerUserId: req.user.user_id,
+          table: 'INCIDENT_REPORTS',
+          recordId: 0,
+          purpose: 'Incident archive list',
+          ipAddress: req.ip,
+        });
+      }
       res.json(
         rows.map(/* Format archived report identifiers, timestamps, and summary fields for the client. */ (row) => ({
           reportId: Number(row.report_id),
           alertId: Number(row.alert_id),
           resolvedAt: new Date(row.resolved_at).toISOString(),
           createdAt: new Date(row.created_at).toISOString(),
-          incidentDetails: row.incident_details,
-          treatmentNotes: row.treatment_notes,
+          incidentDetails: decrypt(row.incident_details),
+          treatmentNotes: decrypt(row.treatment_notes),
           pdfAvailable: Boolean(row.pdf_s3_key),
           pdfS3Key: row.pdf_s3_key,
           patient: {
@@ -103,7 +114,7 @@ export function registerIncidentArchiveRoutes(router) {
         }))
       );
     } catch (error) {
-      console.error('[Incident Records Fetch Error]:', error);
+      console.error('[Incident Records Fetch Error]:', error.code ?? error.name);
       res.status(500).json({ error: 'Failed to fetch incident records.' });
     }
   });

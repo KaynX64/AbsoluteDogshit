@@ -33,7 +33,9 @@ All new routes below are under `/api/emergency` and require authentication plus 
 
 List queries accept `search`, `period=30|all|custom`, `from`/`to` (`YYYY-MM-DD`, inclusive Philippine dates), `status=all|resolved|false_alarm`, `limit` (1–100, default 25) and opaque `before`. Responses are `{ records, nextCursor }`. Cursors are tied to the view and search filters. Pending work sorts oldest first; other lists sort newest first, with IDs breaking timestamp ties. Search matches IDs, patient names/identifiers, locations and documenting staff; it does not decrypt draft narratives for search.
 
-The legacy `/incident-reports/pending` response remains an array and includes unfinished incidents older than 24 hours. Existing archive array responses are unchanged. Details and PDFs load only on request. Responses use `Cache-Control: no-store`; clients retain session data in memory, cancel stale reads and clear protected views when access changes.
+The legacy `/incident-reports/pending` response is an array that includes unfinished incidents older than 24 hours. The administrative archive returns an array. Details and PDFs load only on request. Responses use `Cache-Control: no-store`; clients retain session data in memory, cancel stale reads and clear protected views when access changes.
+
+The administrative archive decodes saved incident narratives and treatment notes on the server and records a bulk PHI access entry for the list. PDF generation uses the decoded report text.
 
 Draft operations and filing require the desktop's `X-Client-Instance-Id` UUID. This is a supported-client workflow marker, not device attestation; live server staff authorization remains mandatory. Do not treat headers or user-agent strings as proof of a trusted device.
 

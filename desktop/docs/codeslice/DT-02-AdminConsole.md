@@ -6,6 +6,8 @@
 
 Presentation: `HealthProfileEditor.tsx`, `ActiveAccounts.tsx`, `ArchivedAccounts.tsx`, `AuditPanels.tsx`, `DatabaseStudio.tsx`. The controller owns account edits, permissions, and request state. Terminal navigation follows the live admin grant.
 
+`DatabaseStudio.tsx` opens `AccountImportDialog.tsx` and `AccountImportHistoryDialog.tsx`. Import and undo both refresh the account directory and the selected database table.
+
 `ActiveAccounts.tsx` derives its account totals from the filtered list passed by the controller. `ArchivedAccounts.tsx` uses its own search, role and date filters and sort order. Its custom range includes both selected days in the desktop's local time zone. Both tabs use `AccountRoleFilter.tsx`.
 
 The account editor shows a read-only Qualified Responder badge. Applications and appointments are managed in the shared qualification workspace.

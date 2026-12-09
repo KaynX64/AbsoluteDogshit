@@ -1,19 +1,10 @@
 import contract from './importContract.json' with { type: 'json' };
 import { fail } from '../../utils/httpError.js';
 import { newAccountProfile } from './createAccount.js';
+import { normalizeHealthProfile } from './healthProfileInput.js';
 
-const coreFields = ['first_name', 'last_name', 'email', 'phone', 'role_code', 'is_active'];
-const clinicalFields = ['license_no', 'department', 'specialty'];
-const profileFields = {
-  STUDENT: ['student_no', 'course', 'year_level'],
-  FACULTY: ['faculty_no', 'department', 'position'],
-  NON_TEACHING: ['employee_no', 'department', 'position'],
-  DOCTOR: clinicalFields,
-  DENTIST: clinicalFields,
-  NURSE: clinicalFields,
-  EMERGENCY_RESPONDER: clinicalFields,
-  ADMIN: ['admin_no', ...clinicalFields],
-};
+const templateColumns = new Set([...contract.columns, ...contract.healthProfileColumns]);
+
 const limits = {
   first_name: 100, last_name: 100, email: 255, phone: 20,
   student_no: 50, faculty_no: 50, employee_no: 50, admin_no: 50,
@@ -88,7 +79,7 @@ export function readAccountImport(buffer, rawDefaults) {
   const defaults = parseDefaults(rawDefaults);
   const [headerRecord, ...records] = parseCsv(text);
   const headers = headerRecord?.fields ?? [];
-  if (headers.some(name => !contract.columns.includes(name)) || new Set(headers).size !== headers.length ||
+  if (headers.some(name => !templateColumns.has(name)) || new Set(headers).size !== headers.length ||
       !['first_name', 'last_name', 'email'].every(name => headers.includes(name))) {
     throw fail('Use the template headers. Include first_name, last_name and email exactly once.');
   }
@@ -100,7 +91,8 @@ export function readAccountImport(buffer, rawDefaults) {
     }
     const cells = Object.fromEntries(headers.map((name, index) => [name, fields[index]]));
     const role_code = (cells.role_code || defaults.role_code).toUpperCase();
-    const rolesFields = profileFields[role_code] ?? [];
+    const rolesFields = contract.profileFields[role_code] ?? [];
+    const healthFields = contract.patientRoles.includes(role_code) ? contract.healthProfileColumns : [];
     const status = (cells.is_active || defaults.is_active).toLowerCase();
     const account = {
       first_name: cells.first_name, last_name: cells.last_name, email: cells.email, phone: cells.phone,
@@ -115,7 +107,8 @@ export function readAccountImport(buffer, rawDefaults) {
     if (!contract.roles.includes(role_code)) errors.push('Choose a valid role.');
     if (status && account.is_active === undefined) errors.push('Status must be Active or Suspended.');
     for (const [field, value] of Object.entries(cells)) {
-      if (contract.roles.includes(role_code) && value && !coreFields.includes(field) && !rolesFields.includes(field)) {
+      if (contract.roles.includes(role_code) && value && !contract.commonColumns.includes(field) &&
+          !rolesFields.includes(field) && !healthFields.includes(field)) {
         errors.push(`${field} does not apply to the selected role.`);
       }
     }
@@ -125,6 +118,14 @@ export function readAccountImport(buffer, rawDefaults) {
     let profile = null;
     try { profile = newAccountProfile(account); }
     catch (error) { errors.push(error.message); }
-    return { line, account, profile, errors };
+    const healthEntries = healthFields.filter(field => cells[field]).map(field => [field,
+      field === 'blood_type' || field === 'sex' ? cells[field].toUpperCase() : cells[field],
+    ]);
+    let healthProfile = null;
+    if (healthEntries.length) {
+      try { healthProfile = normalizeHealthProfile(Object.fromEntries(healthEntries)); }
+      catch (error) { errors.push(error.message); }
+    }
+    return { line, account, profile, healthProfile, errors };
   }) };
 }

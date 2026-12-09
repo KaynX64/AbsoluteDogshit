@@ -1,5 +1,5 @@
-import bcrypt from 'bcryptjs';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { hashPassword } from '../../auth/passwordHash.js';
 import { pool } from '../../db/pool.js';
 import { inTransaction } from '../../db/transaction.js';
 import { resolveAdminPermissions } from '../../middleware/rbac.js';
@@ -9,13 +9,21 @@ import { JWT_SECRET } from '../../utils/secrets.js';
 import { checkInitialPassword, insertNewAccount } from './createAccount.js';
 import { lockAdminPermissions } from './permissions.js';
 import { readAccountImport } from './accountImportInput.js';
+import { writeHealthProfile } from './healthProfile.js';
+import contract from './importContract.json' with { type: 'json' };
 
 const uniqueFields = [
   ['USERS', 'email'], ['STUDENT_PROFILES', 'student_no'], ['FACULTY_PROFILES', 'faculty_no'],
   ['NON_TEACHING_PROFILES', 'employee_no'], ['STAFF_PROFILES', 'admin_no'],
 ];
 const identityQuerySize = 1000;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const accountImportBatchId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export function requireAccountImportAccess(permissions) {
+  if (!permissions.isSuper && !['DATABASE_MANAGE', 'USERS_MANAGE'].every(code => permissions.codes.includes(code))) {
+    throw fail('Import requires Database Studio and account management access.', 403);
+  }
+}
 
 function signPreview(actorId, batchId, file, defaults) {
   return createHmac('sha256', JWT_SECRET)
@@ -79,10 +87,12 @@ async function validateRows(connection, rows) {
 }
 
 function visibleRows(rows) {
-  return rows.map(({ line, account, profile, errors }) => ({
+  return rows.map(({ line, account, profile, healthProfile, errors }) => ({
     line, errors, account: account ? {
       firstName: account.first_name, lastName: account.last_name, email: account.email,
       role: account.role_code, active: account.is_active, profile: profile?.values,
+      hasHealthProfile: Boolean(healthProfile),
+      ...(healthProfile ? { healthProfile } : {}),
     } : null,
   }));
 }
@@ -95,11 +105,12 @@ function rejectInvalid(rows) {
 
 async function previousBatch(connection, actorId, batchId, previewToken) {
   const [[receipt]] = await connection.query(
-    'SELECT preview_token, account_count FROM ACCOUNT_IMPORT_BATCHES WHERE actor_id = ? AND batch_id = ?',
+    'SELECT preview_token, account_count, undone_at FROM ACCOUNT_IMPORT_BATCHES WHERE actor_id = ? AND batch_id = ?',
     [actorId, batchId],
   );
   if (!receipt) return null;
   if (receipt.preview_token !== previewToken) throw fail('This batch was already used for a different preview.', 409);
+  if (receipt.undone_at) throw fail('This import has already been undone.', 409);
   return { count: receipt.account_count, replayed: true };
 }
 
@@ -115,20 +126,22 @@ export async function previewAccountImport({ actorId, file, defaults: rawDefault
 }
 
 async function makeCredentials(rows) {
-  const used = new Set();
+  const generated = new Set();
   const credentials = [];
   for (const { account } of rows) {
-    let password;
-    do { password = randomBytes(24).toString('base64url'); }
-    while (used.has(password) || !checkInitialPassword(password, account).isValid);
-    used.add(password);
-    credentials.push({ password, passwordHash: await bcrypt.hash(password, 10) });
+    let password = account.email;
+    if (!contract.patientRoles.includes(account.role_code)) {
+      do { password = randomBytes(24).toString('base64url'); }
+      while (generated.has(password) || !checkInitialPassword(password, account).isValid);
+      generated.add(password);
+    }
+    credentials.push({ password, passwordHash: await hashPassword(password) });
   }
   return credentials;
 }
 
-export async function commitAccountImport({ actorId, ipAddress, file, defaults: rawDefaults, batchId, previewToken }) {
-  if (typeof batchId !== 'string' || !uuid.test(batchId) ||
+export async function commitAccountImport({ actorId, ipAddress, file, fileName, defaults: rawDefaults, batchId, previewToken }) {
+  if (typeof batchId !== 'string' || !accountImportBatchId.test(batchId) ||
       typeof previewToken !== 'string' || !/^[0-9a-f]{64}$/.test(previewToken)) {
     throw fail('Preview the CSV before importing.');
   }
@@ -148,19 +161,18 @@ export async function commitAccountImport({ actorId, ipAddress, file, defaults: 
     rejectInvalid(rows);
   }
   const credentials = await makeCredentials(rows);
+  const receiptFileName = Array.from(fileName?.trim() || '').slice(0, 255).join('') || null;
 
   return inTransaction(async connection => {
     const caller = await lockAdminPermissions(connection, actorId);
-    if (!caller.isSuper && !['DATABASE_MANAGE', 'USERS_MANAGE'].every(code => caller.codes.includes(code))) {
-      throw fail('Import requires Database Studio and account management access.', 403);
-    }
+    requireAccountImportAccess(caller);
     checkAdminRows(caller, rows);
 
     // A competing confirmation waits on this key. The receipt rolls back with the accounts.
     try {
       await connection.query(
-        'INSERT INTO ACCOUNT_IMPORT_BATCHES (actor_id, batch_id, preview_token, account_count) VALUES (?, ?, ?, ?)',
-        [actorId, batchId, previewToken, rows.length],
+        'INSERT INTO ACCOUNT_IMPORT_BATCHES (actor_id, batch_id, preview_token, account_count, file_name) VALUES (?, ?, ?, ?, ?)',
+        [actorId, batchId, previewToken, rows.length, receiptFileName],
       );
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') {
@@ -175,7 +187,7 @@ export async function commitAccountImport({ actorId, ipAddress, file, defaults: 
     const audit = [];
     const handoff = [];
     for (const [index, row] of rows.entries()) {
-      const { account, profile } = row;
+      const { account, profile, healthProfile } = row;
       const { password, passwordHash } = credentials[index];
       let userId;
       try {
@@ -189,6 +201,16 @@ export async function commitAccountImport({ actorId, ipAddress, file, defaults: 
         userId: actorId, action: 'CREATE', table: 'USERS', recordId: userId, ipAddress,
         newValue: { operation: 'ADMIN_IMPORT_USER_ACCOUNT', batch_id: batchId, role_code: account.role_code, is_active: account.is_active },
       });
+      if (healthProfile) {
+        const { profileId } = await writeHealthProfile(connection, userId, healthProfile);
+        audit.push({
+          userId: actorId, action: 'CREATE', table: 'HEALTH_PROFILES', recordId: profileId, ipAddress,
+          newValue: {
+            operation: 'ADMIN_IMPORT_HEALTH_PROFILE', batch_id: batchId, patient_user_id: userId,
+            fields: Object.keys(healthProfile),
+          },
+        });
+      }
       handoff.push({ email: account.email, password });
     }
     await logAuditBatch(connection, audit);

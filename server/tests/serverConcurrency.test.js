@@ -572,7 +572,8 @@ test('Database Studio account import validates every role, rolls back the batch 
   const { request } = await mountedApi(t);
   const superAdmin = { userId: 1, roles: ['ADMIN'] };
   const columns = ['first_name', 'last_name', 'email', 'role_code', 'student_no', 'course', 'faculty_no',
-    'employee_no', 'license_no', 'admin_no', 'is_active'];
+    'employee_no', 'license_no', 'admin_no', 'is_active', 'blood_type', 'height', 'weight', 'allergies',
+    'chronic_conditions', 'sex', 'date_of_birth', 'emergency_contact_name', 'emergency_contact_phone'];
   const csv = rows => [columns.join(','), ...rows.map(row => columns.map(
     field => '"' + String(row[field] ?? '').replaceAll('"', '""') + '"',
   ).join(','))].join('\r\n');
@@ -588,9 +589,13 @@ test('Database Studio account import validates every role, rolls back the batch 
     return request('/admin/db/account-import/' + action, { ...actor, method: 'POST', body });
   };
   const clean = csv([
-    roster('student', '', { student_no: '0007', course: 'Nursing', is_active: 'active' }),
-    roster('faculty', 'FACULTY', { faculty_no: 'F-7' }),
-    roster('support', 'NON_TEACHING', { employee_no: 'E-7' }),
+    roster('student', '', {
+      student_no: '0007', course: 'Nursing', is_active: 'active', blood_type: 'o+', height: '165.25', weight: '62.50',
+      allergies: 'Fixture clinical allergy', chronic_conditions: 'Fixture chronic condition', sex: 'female',
+      date_of_birth: '2004-02-29', emergency_contact_name: 'Fixture Contact', emergency_contact_phone: '09000000000',
+    }),
+    roster('faculty', 'FACULTY', { faculty_no: 'F-7', blood_type: 'AB-' }),
+    roster('support', 'NON_TEACHING', { employee_no: 'E-7', weight: '70' }),
     roster('nurse', 'NURSE', { license_no: 'NR-7' }),
     roster('doctor', 'DOCTOR', { license_no: 'DR-7' }),
     roster('dentist', 'DENTIST', { license_no: 'DT-7' }),
@@ -619,23 +624,40 @@ test('Database Studio account import validates every role, rolls back the batch 
   const invalid = csv([
     { ...roster('archived', 'NON_TEACHING'), email: archived.email },
     roster('duplicate', 'NON_TEACHING'), roster('DUPLICATE', 'NON_TEACHING'), roster('unlicensed', 'NURSE'),
+    roster('invalid-blood', 'STUDENT', { student_no: 'ST-INVALID', blood_type: 'Z+' }),
+    roster('invalid-metric', 'FACULTY', { faculty_no: 'FC-INVALID', height: '450' }),
+    roster('staff-health', 'NURSE', { license_no: 'L-EXTRA', weight: '70' }),
   ]);
   const invalidPreview = await (await call('preview', invalid)).json();
   assert.equal(invalidPreview.batchId, undefined);
-  assert.deepEqual(invalidPreview.rows.map(row => row.line), [2, 3, 4, 5]);
+  assert.deepEqual(invalidPreview.rows.map(row => row.line), [2, 3, 4, 5, 6, 7, 8]);
   assert.match(invalidPreview.rows[0].errors.join(' '), /existing or archived/);
   assert.match(invalidPreview.rows[1].errors.join(' '), /more than once/);
   assert.match(invalidPreview.rows[2].errors.join(' '), /more than once/);
   assert.match(invalidPreview.rows[3].errors.join(' '), /license number/);
+  assert.match(invalidPreview.rows[4].errors.join(' '), /invalid blood type/i);
+  assert.match(invalidPreview.rows[5].errors.join(' '), /height \(cm\)/);
+  assert.match(invalidPreview.rows[6].errors.join(' '), /weight does not apply/);
+  assert.ok(invalidPreview.rows.slice(4).every(row => row.account?.healthProfile === undefined));
 
   const previewResponse = await call('preview', '\ufeff' + clean);
   const preview = await previewResponse.json();
   assert.equal(previewResponse.status, 200, preview.error);
+  assert.equal(previewResponse.headers.get('cache-control'), 'no-store');
   assert.ok(preview.batchId);
   assert.deepEqual(preview.rows[0].account.profile, { student_no: '0007', course: 'Nursing', year_level: 2 });
   assert.equal(preview.rows[1].account.profile.department, 'Campus services');
   assert.equal(preview.rows[1].account.active, false);
   assert.equal(preview.rows[7].account.active, true);
+  assert.deepEqual(preview.rows.map(row => row.account.hasHealthProfile), [true, true, true, false, false, false, false, false]);
+  assert.deepEqual(preview.rows.map(row => row.account.healthProfile), [
+    {
+      blood_type: 'O+', height: 165.25, weight: 62.5, allergies: 'Fixture clinical allergy',
+      chronic_conditions: 'Fixture chronic condition', sex: 'FEMALE', date_of_birth: '2004-02-29',
+      emergency_contact_name: 'Fixture Contact', emergency_contact_phone: '09000000000',
+    },
+    { blood_type: 'AB-' }, { weight: 70 }, undefined, undefined, undefined, undefined, undefined,
+  ]);
   const confirmation = { batchId: preview.batchId, previewToken: preview.previewToken };
   assert.equal((await call('commit', clean, superAdmin, confirmation)).status, 409);
 
@@ -665,19 +687,75 @@ test('Database Studio account import validates every role, rolls back the batch 
   assert.deepEqual(users.map(user => user.code), ['STUDENT', 'FACULTY', 'NON_TEACHING', 'NURSE', 'DOCTOR', 'DENTIST', 'EMERGENCY_RESPONDER', 'ADMIN']);
   assert.deepEqual(users.map(user => user.is_active), [1, 0, 0, 0, 0, 0, 0, 1]);
   assert.equal(users[7].grants, 0);
+  const [healthProfiles] = await db.query(`SELECT h.user_id, h.blood_type, h.height, h.weight, h.allergies,
+    h.chronic_conditions, h.sex, DATE_FORMAT(h.date_of_birth, '%Y-%m-%d') AS date_of_birth,
+    h.emergency_contact_name, h.emergency_contact_phone
+    FROM HEALTH_PROFILES h JOIN USERS u USING (user_id)
+    WHERE u.email LIKE '%@roster.example.test' ORDER BY h.user_id`);
+  assert.deepEqual(healthProfiles.map(profile => profile.user_id), users.slice(0, 3).map(user => user.user_id));
+  const [studentHealth, facultyHealth, supportHealth] = healthProfiles;
+  assert.equal(studentHealth.blood_type, 'O+');
+  assert.equal(Number(studentHealth.height), 165.25);
+  assert.equal(Number(studentHealth.weight), 62.5);
+  assert.equal(studentHealth.sex, 'FEMALE');
+  assert.equal(studentHealth.date_of_birth, '2004-02-29');
+  assert.equal(studentHealth.emergency_contact_name, 'Fixture Contact');
+  assert.equal(studentHealth.emergency_contact_phone, '09000000000');
+  assert.equal(facultyHealth.blood_type, 'AB-');
+  assert.equal(Number(supportHealth.weight), 70);
+  const { decrypt } = await import('../src/utils/cryptoVault.js');
+  assert.match(studentHealth.allergies, /^enc:v2:/);
+  assert.match(studentHealth.chronic_conditions, /^enc:v2:/);
+  assert.equal(decrypt(studentHealth.allergies), 'Fixture clinical allergy');
+  assert.equal(decrypt(studentHealth.chronic_conditions), 'Fixture chronic condition');
   for (const { email, password } of created.credentials) {
-    assert.equal(await bcrypt.compare(password, users.find(user => user.email === email).password_hash), true);
+    const user = users.find(user => user.email === email);
+    assert.equal(email === password, ['STUDENT', 'FACULTY', 'NON_TEACHING'].includes(user.code));
+    assert.equal(await bcrypt.compare(password, user.password_hash), true);
   }
   const adminCredentials = created.credentials.find(({ email }) => email === users[7].email);
   const login = await request('/auth/login', { method: 'POST', json: adminCredentials });
   assert.equal(login.status, 200);
   const [entries] = await db.query("SELECT new_value FROM AUDIT_LOGS WHERE JSON_UNQUOTE(JSON_EXTRACT(new_value, '$.batch_id')) = ?", [preview.batchId]);
-  assert.equal(entries.length, 8);
+  assert.equal(entries.length, 11);
+  assert.match(JSON.stringify(entries), /ADMIN_IMPORT_HEALTH_PROFILE/);
+  assert.doesNotMatch(JSON.stringify(entries), /Fixture clinical allergy|Fixture chronic condition|2004-02-29|165\.25/);
   assert.ok(created.credentials.every(({ password }) => !JSON.stringify(entries).includes(password)));
   const assign = await request('/admin/users/' + users[7].user_id + '/permissions', {
     ...superAdmin, method: 'PUT', json: { admin_permissions: ['USERS_MANAGE'] },
   });
   assert.equal(assign.status, 200);
+
+  const historyPath = '/admin/db/account-import/batches';
+  const listed = await request(historyPath, superAdmin);
+  const [{ importerId, fileName, count, undoneAt }] = (await listed.json()).batches;
+  assert.deepEqual({ importerId, fileName, count, undoneAt }, { importerId: '1', fileName: 'roster.csv', count: 8, undoneAt: null });
+  const undoPath = `${historyPath}/${importerId}/${preview.batchId}/undo`;
+  const undo = actor => request(undoPath, { ...actor, method: 'POST' });
+  assert.equal((await undo(limitedActor)).status, 404);
+  assert.deepEqual((await (await request(historyPath, limitedActor)).json()).batches, []);
+
+  await db.query(`CREATE TRIGGER reject_undo_audit BEFORE INSERT ON AUDIT_LOGS
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture undo audit failure'`);
+  assert.equal((await undo(superAdmin)).status, 500);
+  const [[beforeUndo]] = await db.query('SELECT undone_at FROM ACCOUNT_IMPORT_BATCHES WHERE batch_id = ?', [preview.batchId]);
+  assert.equal(beforeUndo.undone_at, null);
+  const [[unarchived]] = await db.query('SELECT COUNT(*) AS total FROM USERS WHERE user_id IN (?) AND deleted_at IS NULL',
+    [users.map(user => user.user_id)]);
+  assert.equal(unarchived.total, 8);
+  await db.query('DROP TRIGGER reject_undo_audit');
+
+  const undoResponses = await Promise.all([undo(superAdmin), undo(superAdmin)]);
+  assert.ok(undoResponses.every(response => response.status === 200));
+  const undoResults = await Promise.all(undoResponses.map(response => response.json()));
+  assert.deepEqual(undoResults.map(result => result.replayed).sort(), [false, true]);
+  const [[archivedCount]] = await db.query('SELECT COUNT(*) AS total FROM USERS WHERE user_id IN (?) AND deleted_at IS NOT NULL AND is_active = 0',
+    [users.map(user => user.user_id)]);
+  assert.equal(archivedCount.total, 8);
+  assert.equal((await request('/auth/login', { method: 'POST', json: adminCredentials })).status, 403);
+  const [[retained]] = await db.query('SELECT COUNT(*) AS total FROM HEALTH_PROFILES WHERE user_id IN (?)', [users.map(user => user.user_id)]);
+  assert.equal(retained.total, 3);
+  assert.equal((await commit()).status, 409);
 });
 
 test('Database Studio previews large CSV files and commits more than 100 accounts together', { skip }, async t => {
