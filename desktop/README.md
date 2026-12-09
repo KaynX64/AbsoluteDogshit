@@ -76,6 +76,8 @@ The Admin Terminal focuses its command prompt as soon as the tab opens. Press En
 
 Hover over an analytics line graph to highlight the nearest reporting day and see its count. Use **View data** to read the same values with the keyboard. Expanded tables scroll within the workspace.
 
+In **Health analytics**, choose **Export**, then select a category. **Custom date range** includes both the start and end dates on the clinic calendar. You can also choose a single day, month, or year, or use the default reporting periods. Choose **Download Excel** or **Download PDF** to save the report. Headcount, health-risk profiles, and stock figures show current values. **Print dashboard** prints the dashboard snapshot.
+
 Use the sidebar and keyboard to navigate. See [keyboard and dialog behavior](docs/COMPACT-CLINIC.md#keyboard-and-dialogs) for tab activation, focus and draft handling.
 
 Dropdown menus throughout Desktop use rounded corners and theme-matched option highlights, including filters, role switching and form selectors. They keep native keyboard selection, Escape to dismiss, and scrolling for long option lists. Older preview browsers without customizable-select support use their platform menu.
@@ -128,5 +130,7 @@ Report tabs prepare their default lists in the background and reuse recently loa
 ## Responder qualifications
 
 Use the sidebar to apply or renew your own appointment. Designated clinic nurses/doctors can review applications, record campus assessments and approve other people. Administrators with RESPONDERS_MANAGE inspect the full process, nominate accounts, designate reviewers and suspend/revoke appointments. Account badges are read-only. Qualification is separate from duty mode and does not imply an external certificate. [Workflow, permissions and rollout](../server/docs/workflows/RESPONDER-QUALIFICATIONS.md).
+
+In **Users & roles → Add account**, the **Emergency Responder** role automatically receives a staff responder appointment. For **Doctor**, **Dentist** and **Nurse**, turn on **Qualified Responder** to assign one. The switch starts off. A Super Admin can delegate this ability to a Limited Admin by selecting both **Manage user accounts** and **Manage qualified responders**.
 
 The application list and form scroll separately at desktop sizes, with save/review actions kept visible. Search and status filters help find loaded applications. Nominations and reviewer management open in a separate dialog. Refresh keeps the current application and unsaved text visible, including after failed requests. Each local view remembers its selection while open. Save your draft before leaving the qualifications workspace. [Layout, buffering and verification](docs/RESPONDER-QUALIFICATIONS-UI.md).

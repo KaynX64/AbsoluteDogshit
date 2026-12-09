@@ -27,6 +27,25 @@ export async function notice(db, userId, key, message, appointmentId = null) {
     const [result] = await db.query('INSERT IGNORE INTO RESPONDER_QUALIFICATION_NOTICES (user_id,appointment_id,notice_key,message) VALUES (?,?,?,?)', [userId, appointmentId, key, message]);
     return result.affectedRows > 0;
 }
+
+// Record a staff assignment made during account creation, with its own source and audit event.
+export async function assignNewStaffResponder(db, { userId, actorId, role, active }) {
+    const [record] = await db.query(`INSERT INTO RESPONDER_APPLICATIONS
+        (user_id, source, status, requested_level, form)
+        VALUES (?, 'staff_assignment', 'approved', 'staff', JSON_OBJECT())`, [userId]);
+    const status = active ? 'active' : 'suspended';
+    const [appointment] = await db.query(`INSERT INTO RESPONDER_APPOINTMENTS
+        (user_id, application_id, level, status, approved_by, starts_at, expires_at, ended_at, end_reason)
+        VALUES (?, ?, 'staff', ?, ?, UTC_TIMESTAMP(3), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 YEAR),
+                IF(?, NULL, UTC_TIMESTAMP(3)), ?)`, [
+        userId, record.insertId, status, actorId, active, active ? null : 'Account created inactive.',
+    ]);
+    if (active) {
+        await db.query(`UPDATE USERS SET is_qualified_responder=1,qualified_responder_since=UTC_TIMESTAMP(3),
+            qualified_responder_note='Assigned at account creation' WHERE user_id=?`, [userId]);
+    }
+    await event(db, record.insertId, actorId, 'STAFF_ASSIGNED_AT_CREATION', { appointmentId: appointment.insertId, role, status });
+}
 export async function qualificationTransaction(userId, work) {
     const db = await pool.getConnection();
     try {

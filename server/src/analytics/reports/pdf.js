@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import { workflowSections } from './sections.js';
 
 // Draw authorized analytics sections and return the completed PDF buffer.
-export async function renderPdf({ roles, topDiagnoses: topDiag, deptBreakdown: deptRows, inventory: medRows, surveillance, pharmacy }) {
+export async function renderPdf({ roles, topDiagnoses: topDiag, deptBreakdown: deptRows, inventory: medRows, surveillance, pharmacy, period, details }) {
   const doc = new PDFDocument({ size: 'A4', margin: 45 });
   const chunks = [];
   // Collect a PDF stream chunk for the final response.
@@ -32,6 +32,11 @@ export async function renderPdf({ roles, topDiagnoses: topDiag, deptBreakdown: d
   doc.moveTo(45, doc.y).lineTo(doc.page.width - 45, doc.y).strokeColor('#1F4A34').lineWidth(1.2).stroke();
   doc.moveDown(0.8);
 
+  if (details) {
+    for (const line of details) doc.text(line, { align: 'right' });
+    doc.moveDown(0.8);
+  }
+
   doc
     .fillColor('#191C1A')
     .fontSize(9)
@@ -54,6 +59,7 @@ export async function renderPdf({ roles, topDiagnoses: topDiag, deptBreakdown: d
 
     doc.fillColor('#1F4A34').font('Helvetica-Bold').fontSize(11).text(`${++section}. TOP CLINICAL DIAGNOSES`);
     doc.moveDown(0.4);
+    if (!topDiag.length) doc.font('Helvetica').fontSize(9.5).fillColor('#191C1A').text('No entries.');
 
     // Draw a diagnosis ranking entry and its count.
     topDiag.forEach((d, idx) => {
@@ -75,6 +81,7 @@ export async function renderPdf({ roles, topDiagnoses: topDiag, deptBreakdown: d
 
     doc.fillColor('#1F4A34').font('Helvetica-Bold').fontSize(11).text(`${++section}. CONSULTATION VOLUME BY DEPARTMENT / PROGRAM`);
     doc.moveDown(0.4);
+    if (!deptRows.length) doc.font('Helvetica').fontSize(9.5).fillColor('#191C1A').text('No entries.');
 
     // Draw one department's consultation count.
     deptRows.forEach((dp, idx) => {
@@ -113,7 +120,7 @@ export async function renderPdf({ roles, topDiagnoses: topDiag, deptBreakdown: d
     }
   }
 
-  for (const { title, subtitle, columns, rows } of workflowSections({ surveillance, pharmacy })) {
+  for (const { title, subtitle, columns, rows } of workflowSections({ surveillance, pharmacy, period })) {
     doc.moveDown(0.8).fillColor('#1F4A34').font('Helvetica-Bold').fontSize(11).text(`${++section}. ${title.toUpperCase()}`, 45);
     doc.moveDown(0.4).fillColor('#191C1A').font('Helvetica').fontSize(9.5);
     if (subtitle) doc.text(subtitle);

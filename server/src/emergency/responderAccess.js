@@ -7,6 +7,11 @@ import { appointmentAccess, RESPONSE_STAFF_ROLES } from './qualificationPolicy.j
 export const LEGACY_RESPONDER_ROLES = ['EMERGENCY_RESPONDER','NURSE','DOCTOR','ADMIN'];
 export const CLINICAL_ROLES = RESPONSE_STAFF_ROLES;
 
+function legacyResponderAccess(user, roles) {
+ return !user.requires_responder_appointment &&
+  (Boolean(user.is_qualified_responder) || roles.some(role => LEGACY_RESPONDER_ROLES.includes(role)));
+}
+
 /** Human label for a role code — shared by /sos and /active so every client
  *  renders the server's roleLabel instead of its own mapping. */
 export function roleLabelFor(code) {
@@ -45,7 +50,7 @@ export async function qualificationEnforced(db = pool) {
  return Boolean(settings.enforced);
 }
 export async function resolveResponderAccess(userId, db = pool) {
- const [[user]] = await db.query('SELECT is_active,deleted_at,is_qualified_responder FROM USERS WHERE user_id=?',[userId]);
+ const [[user]] = await db.query('SELECT is_active,deleted_at,is_qualified_responder,requires_responder_appointment FROM USERS WHERE user_id=?',[userId]);
  if (!user) return appointmentAccess(null,[],false);
  const [roles] = await db.query('SELECT r.code FROM USER_ROLES ur JOIN ROLES r ON r.role_id=ur.role_id WHERE ur.user_id=?',[userId]);
  const codes=roles.map(row=>row.code);
@@ -54,23 +59,23 @@ export async function resolveResponderAccess(userId, db = pool) {
  const active=Boolean(user.is_active && user.deleted_at===null);
  const access=appointmentAccess(appointment,codes,active);
  if (enforced || appointment) return {...access,qualificationEnforced:enforced};
- const legacy=active && (Boolean(user.is_qualified_responder) || codes.some(r=>LEGACY_RESPONDER_ROLES.includes(r)));
- return {...access,authorized:legacy,tier:legacy ? (codes.some(r=>CLINICAL_ROLES.includes(r)) || codes.includes('ADMIN') ? 'clinical':'community'):null,isQualifiedResponder:active && Boolean(user.is_qualified_responder),qualificationEnforced:false};
+ const legacy=active && legacyResponderAccess(user,codes);
+ return {...access,authorized:legacy,tier:legacy ? (codes.some(r=>CLINICAL_ROLES.includes(r)) || codes.includes('ADMIN') ? 'clinical':'community'):null,isQualifiedResponder:legacy && Boolean(user.is_qualified_responder),qualificationEnforced:false};
 }
 export async function getResponderAudience({excludeUserId=null}={}) {
  const enforced=await qualificationEnforced();
  const [rows]=await pool.query(
-  `SELECT u.user_id,u.is_qualified_responder,p.appointment_id,p.level,p.status,DATE_FORMAT(p.starts_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS starts_at,DATE_FORMAT(p.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at,
+  `SELECT u.user_id,u.is_qualified_responder,u.requires_responder_appointment,p.appointment_id,p.level,p.status,DATE_FORMAT(p.starts_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS starts_at,DATE_FORMAT(p.expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at,
    GROUP_CONCAT(DISTINCT r.code) AS role_codes FROM USERS u
    LEFT JOIN USER_ROLES ur ON ur.user_id=u.user_id LEFT JOIN ROLES r ON r.role_id=ur.role_id
    LEFT JOIN RESPONDER_APPOINTMENTS p ON p.appointment_id=(SELECT MAX(p2.appointment_id) FROM RESPONDER_APPOINTMENTS p2 WHERE p2.user_id=u.user_id)
-   WHERE u.is_active=1 AND u.deleted_at IS NULL AND (p.appointment_id IS NOT NULL OR ?=0)
-   GROUP BY u.user_id,u.is_qualified_responder,p.appointment_id,p.level,p.status,p.starts_at,p.expires_at`,[enforced?1:0]);
+   WHERE u.is_active=1 AND u.deleted_at IS NULL AND (p.appointment_id IS NOT NULL OR (?=0 AND u.requires_responder_appointment=0))
+   GROUP BY u.user_id,u.is_qualified_responder,u.requires_responder_appointment,p.appointment_id,p.level,p.status,p.starts_at,p.expires_at`,[enforced?1:0]);
  return rows.filter(row=>Number(row.user_id)!==Number(excludeUserId)).flatMap(row=>{
   const roles=(row.role_codes||'').split(',');
   const access=appointmentAccess(row.appointment_id ? row:null,roles);
   if (access.authorized) return [{userId:Number(row.user_id),tier:access.tier}];
-  if (!enforced && !row.appointment_id && (row.is_qualified_responder || roles.some(r=>LEGACY_RESPONDER_ROLES.includes(r))))
+  if (!enforced && !row.appointment_id && legacyResponderAccess(row,roles))
    return [{userId:Number(row.user_id),tier:roles.some(r=>CLINICAL_ROLES.includes(r)) || roles.includes('ADMIN')?'clinical':'community'}];
   return [];
  });

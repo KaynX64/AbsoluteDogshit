@@ -30,13 +30,13 @@ export function registerUserDirectoryRoutes(router, io) {
               u.created_at,
               u.deleted_at as archived_at,
               CASE WHEN u.is_active=1 AND u.deleted_at IS NULL THEN
-                CASE WHEN qs.enforced=0 AND qa.appointment_id IS NULL THEN u.is_qualified_responder
+                CASE WHEN qs.enforced=0 AND u.requires_responder_appointment=0 AND qa.appointment_id IS NULL THEN u.is_qualified_responder
                  WHEN qa.status='active' AND qa.starts_at<=UTC_TIMESTAMP(3) AND qa.expires_at>UTC_TIMESTAMP(3)
                  AND (qa.level='community' OR EXISTS(SELECT 1 FROM USER_ROLES qr JOIN ROLES qrole ON qrole.role_id=qr.role_id WHERE qr.user_id=u.user_id AND qrole.code IN ('NURSE','DOCTOR','DENTIST','EMERGENCY_RESPONDER'))) THEN 1 ELSE 0 END
                ELSE 0 END AS is_qualified_responder,
               DATE_FORMAT(u.qualified_responder_since, '%Y-%m-%d %H:%i') as qualified_responder_since,
               u.qualified_responder_note,
-              CASE WHEN qs.enforced=0 AND qa.appointment_id IS NULL AND r.code IN ('EMERGENCY_RESPONDER', 'NURSE', 'DOCTOR', 'ADMIN')
+              CASE WHEN qs.enforced=0 AND u.requires_responder_appointment=0 AND qa.appointment_id IS NULL AND r.code IN ('EMERGENCY_RESPONDER', 'NURSE', 'DOCTOR', 'ADMIN')
                    THEN TRUE ELSE FALSE END as sos_via_role,
               sp.student_no, sp.course, sp.year_level,
               fp.faculty_no,

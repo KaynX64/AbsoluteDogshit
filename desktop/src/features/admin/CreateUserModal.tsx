@@ -36,6 +36,7 @@ const ADMIN_PERMISSION_CATALOG: { code: string; name: string; description: strin
   { code: 'AUDIT_VIEW',        name: 'View audit & PHI logs',     description: 'Read-only access to the audit ledger and PHI access log', sort_order: 20 },
   { code: 'TELEMETRY_VIEW',    name: 'View system health',        description: 'Service telemetry, uptime and health metrics',            sort_order: 30 },
   { code: 'RETENTION_MANAGE',  name: 'Data retention governance', description: 'Retention status and statutory R.A. 10173 sweeps',         sort_order: 40 },
+  { code: 'RESPONDERS_MANAGE', name: 'Manage qualified responders', description: 'Assign responder appointments when creating staff accounts (with Manage user accounts), designate reviewers, manage the reviewed roster, and suspend or revoke appointments.', sort_order: 45 },
   { code: 'ANALYTICS_VIEW',    name: 'View analytics',            description: 'Epidemiological analytics and campus health reports',     sort_order: 50 },
   { code: 'ANALYTICS_OPERATIONS', name: 'View clinic operations', description: 'Appointments, encounter volumes, department visits and SOS activity.', sort_order: 51 },
   { code: 'ANALYTICS_CLINICAL', name: 'View clinical analytics', description: 'Diagnosis counts, respiratory surveillance and health-risk aggregates.', sort_order: 52 },
@@ -72,6 +73,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
   const [showPassword, setShowPassword] = useState(true);
   const [roleCode, setRoleCode] = useState('STUDENT');
   const [isActive, setIsActive] = useState(true);
+  const [qualifiedResponder, setQualifiedResponder] = useState(false);
   const [healthProfile, setHealthProfile] = useState(EMPTY_HEALTH_PROFILE);
 
   // Role-specific
@@ -90,7 +92,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
   const [adminArchetype, setAdminArchetype] = useState<'super' | 'limited'>('super');
   const [adminPerms, setAdminPerms] = useState<string[]>([]);
   const [permCatalog, setPermCatalog] = useState(ADMIN_PERMISSION_CATALOG);
-  const [callerIsSuper, setCallerIsSuper] = useState(true);
+  const [callerIsSuper, setCallerIsSuper] = useState<boolean | null>(null);
   const [callerPermCodes, setCallerPermCodes] = useState<string[]>([]);
 
 
@@ -100,6 +102,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
   // Fresh state each time the modal reopens
   useEffect(() => {
     if (!isOpen) return;
+    const controller = new AbortController();
     setFirstName('');
     setLastName('');
     setEmail('');
@@ -108,6 +111,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
     setShowPassword(true);
     setRoleCode('STUDENT');
     setIsActive(true);
+    setQualifiedResponder(false);
     setHealthProfile(EMPTY_HEALTH_PROFILE);
     setStudentNo('');
     setCourse('');
@@ -122,7 +126,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
     setAdminArchetype('super');
     setAdminPerms([]);
     setPermCatalog(ADMIN_PERMISSION_CATALOG);
-    setCallerIsSuper(true);
+    setCallerIsSuper(null);
     setCallerPermCodes([]);
     setFeedback(null);
     setIsSaving(false);
@@ -135,9 +139,11 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
         const token = localStorage.getItem('valetudo_token');
         const res = await fetch(`${API_BASE_URL}/api/admin/permissions`, {
           headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
         });
         if (res.ok) {
           const data = await res.json();
+          if (controller.signal.aborted) return;
           if (Array.isArray(data.permissions) && data.permissions.length > 0) {
             setPermCatalog(data.permissions);
           }
@@ -154,14 +160,18 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
           }
         }
       } catch (_) {
-        /* Offline / server hiccup <Icon name="arrow_forward" size={14} /> fallback catalog + optimistic defaults */
+        // Keep the fallback catalog when the permissions request fails.
       }
     })();
+    return () => controller.abort();
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const isAdminRole = roleCode === 'ADMIN';
+  const isEmergencyResponder = roleCode === 'EMERGENCY_RESPONDER';
+  const isClinicStaff = ['DOCTOR', 'DENTIST', 'NURSE'].includes(roleCode);
+  const canManageResponders = callerIsSuper === true || callerPermCodes.includes('RESPONDERS_MANAGE');
   const showCampusProfile = ['STUDENT', 'FACULTY', 'NON_TEACHING'].includes(roleCode);
   const grantableCodes = permCatalog.filter((p) => p.code !== 'SUPER_ADMIN');
   const allSelected = grantableCodes.length > 0 && grantableCodes.every((p) => adminPerms.includes(p.code));
@@ -191,8 +201,12 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
     }
     // Adjusted manage-user-account feature: only Super Admins may create
     // administrator accounts (server re-enforces this with a 403).
-    if (!callerIsSuper && roleCode === 'ADMIN') {
+    if (callerIsSuper === false && isAdminRole) {
       setFeedback({ text: 'Only a Super Admin can create administrator accounts.', isError: true });
+      return;
+    }
+    if (isEmergencyResponder && !canManageResponders) {
+      setFeedback({ text: 'Creating an Emergency Responder requires the Manage qualified responders permission.', isError: true });
       return;
     }
     if (isAdminRole && adminArchetype === 'limited' && adminPerms.length === 0) {
@@ -229,6 +243,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
           specialty: specialty.trim() || null,
           department: department.trim() || null,
           position: position.trim() || null,
+          ...(isClinicStaff && canManageResponders ? { is_qualified_responder: qualifiedResponder } : {}),
           ...(showCampusProfile && Object.values(profile).some(Boolean) ? { health_profile: profile } : {}),
           ...(isAdminRole
             ? { admin_permissions: adminArchetype === 'super' ? ['SUPER_ADMIN'] : adminPerms }
@@ -256,8 +271,6 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
     fontSize: 11, fontWeight: 800, letterSpacing: 1.4,
     color: T.textMuted, textTransform: 'uppercase',
   };
-
-  const showStaffFields = ['DOCTOR', 'DENTIST', 'NURSE', 'EMERGENCY_RESPONDER', 'ADMIN'].includes(roleCode);
 
   return (
     <Dialog label="Create user account" className="admin-create-user-dialog" busy={isSaving} onDismiss={onClose}>
@@ -373,22 +386,20 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <div>
-              <label style={fieldLabel}>Assigned RBAC role</label>
-              <select style={inputStyle} value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
-                {ROLE_OPTIONS.map((r) => (
-                  <option
-                    key={r.code}
-                    value={r.code}
-                    disabled={r.code === 'ADMIN' && !callerIsSuper}
-                    title={r.code === 'ADMIN' && !callerIsSuper
-                      ? 'Only a Super Admin can create administrator accounts'
-                      : undefined}
-                  >
-                    {r.code} — {r.label}{r.code === 'ADMIN' && !callerIsSuper ? ' (Super Admin only)' : ''}
-                  </option>
-                ))}
+              <label htmlFor="create-user-role" style={fieldLabel}>Assigned RBAC role</label>
+              <select id="create-user-role" style={inputStyle} value={roleCode} onChange={(e) => {
+                setRoleCode(e.target.value);
+                setQualifiedResponder(false);
+              }}>
+                {ROLE_OPTIONS.map((r) => {
+                  const restricted = r.code === 'ADMIN' && callerIsSuper === false ? 'Super Admin only'
+                    : r.code === 'EMERGENCY_RESPONDER' && !canManageResponders ? 'Manage qualified responders required' : '';
+                  return <option key={r.code} value={r.code} disabled={Boolean(restricted)}>
+                    {r.code} — {r.label}{restricted && ` (${restricted})`}
+                  </option>;
+                })}
               </select>
-              {!callerIsSuper && (
+              {callerIsSuper === false && (
                 <div style={{ fontSize: 11, color: T.textMuted, marginTop: 5, fontStyle: 'italic' }}>
                   <Icon name="lock" size={14} /> Only a Super Admin can create administrator accounts.
                 </div>
@@ -505,7 +516,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
             </>
           )}
 
-          {showStaffFields && !isAdminRole && (
+          {(isClinicStaff || isEmergencyResponder) && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
               <div>
                 <label style={fieldLabel}>PRC / staff ID</label>
@@ -545,7 +556,26 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
             </div>
           )}
 
-          <p style={{ color: T.textSub, fontSize: 12 }}>Responder access requires an application and clinic approval in Responder qualifications.</p>
+          {(isClinicStaff || isEmergencyResponder) && (
+            <div className="admin-responder-card">
+              {isEmergencyResponder ? <strong>Qualified Responder</strong> : (
+                <button type="button" role="switch" aria-checked={qualifiedResponder && canManageResponders}
+                  aria-describedby="create-user-responder-help" disabled={!canManageResponders || isSaving}
+                  className="admin-responder-card__switch" onClick={() => setQualifiedResponder((enabled) => !enabled)}>
+                  Qualified Responder
+                  <span className="admin-responder-card__indicator" aria-hidden="true">
+                    <span className="admin-qualified-switch" />
+                    <span>{qualifiedResponder && canManageResponders ? 'On' : 'Off'}</span>
+                  </span>
+                </button>
+              )}
+              <p id="create-user-responder-help">
+                {isEmergencyResponder ? 'Qualified Responder status is assigned automatically with this role.'
+                  : canManageResponders ? 'Assign staff SOS access when creating this account.'
+                  : 'Requires the Manage qualified responders permission.'}
+              </p>
+            </div>
+          )}
 
           {/* ── Admin archetype & permissions ──────────────── */}
           {isAdminRole && (
@@ -567,7 +597,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
                 <button
                   type="button"
                   onClick={() => setAdminArchetype('super')}
-                  disabled={!callerIsSuper}
+                  disabled={callerIsSuper === false}
                   style={{
                     flex: '1 1 190px', padding: '9px 12px',
                     border: `1px solid ${adminArchetype === 'super' ? T.primary : 'transparent'}`,
@@ -576,13 +606,13 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
                     color: adminArchetype === 'super' ? T.primary : T.textSub,
                     fontWeight: adminArchetype === 'super' ? 800 : 600,
                     fontSize: 12, fontFamily: T.font,
-                    cursor: !callerIsSuper ? 'not-allowed' : 'pointer',
-                    opacity: !callerIsSuper ? 0.55 : 1,
+                    cursor: callerIsSuper === false ? 'not-allowed' : 'pointer',
+                    opacity: callerIsSuper === false ? 0.55 : 1,
                     boxShadow: adminArchetype === 'super' ? T.shadow.xs : 'none',
                     transition: 'all 120ms ease',
                     whiteSpace: 'normal',
                   }}
-                  title={!callerIsSuper ? 'Only a Super Admin can create another Super Admin' : undefined}
+                  title={callerIsSuper === false ? 'Only a Super Admin can create another Super Admin' : undefined}
                 >
                   <Icon name="shield" size={14} /> Super Admin · full access
                 </button>
@@ -634,7 +664,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 8 }}>
                     {grantableCodes.map((p) => {
                       const checked = adminPerms.includes(p.code);
-                      const beyondCaller = !callerIsSuper && !callerPermCodes.includes(p.code);
+                      const beyondCaller = callerIsSuper === false && !callerPermCodes.includes(p.code);
                       const disabled = beyondCaller;
                       return (
                         <label className="admin-permission-card"
@@ -669,7 +699,7 @@ export default function CreateUserModal({ isOpen, onClose, onCreated }: CreateUs
                     })}
                   </div>
 
-                  {!callerIsSuper && (
+                  {callerIsSuper === false && (
                     <div style={{ fontSize: 10.5, color: T.textSub, marginTop: 8, fontStyle: 'italic' }}>
                       Options beyond your own permissions are locked — admins can never grant
                       capabilities they do not hold themselves.

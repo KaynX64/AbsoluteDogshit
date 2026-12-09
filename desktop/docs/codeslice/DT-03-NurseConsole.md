@@ -15,6 +15,6 @@ Presentation: `ExpectedArrivals.tsx`, `SosBand.tsx`, `nursePresentation.tsx`.
 | 5 | 259-371 | const fetchExpected | Expected arrivals and no-show refresh signals |
 | 6 | 372-397 | const openCheckInConfirm | const openCheckInConfirm |
 | 7 | 398-494 | const executeCheckInExpected | const executeCheckInExpected |
-| 8 | 495-632 | <SosBand | <SosBand |
-| 9 | 633-763 | <ExpectedArrivals | <ExpectedArrivals |
-| 10 | 764-983 | <QrIntakeScanner | <QrIntakeScanner |
+| 8 | 495-633 | marginBlockEnd | SOS band and compact alert above inventory or analytics |
+| 9 | 634-764 | <ExpectedArrivals | <ExpectedArrivals |
+| 10 | 765-984 | <QrIntakeScanner | <QrIntakeScanner |

@@ -589,6 +589,7 @@ export default function NurseConsole({
             role="alert"
             style={{
               margin: '12px 16px 0',
+              marginBlockEnd: viewMode === 'analytics' ? T.sp[4] : 0,
               padding: '10px 14px',
               borderRadius: T.radius.md,
               background: T.dangerSoft,
