@@ -107,7 +107,7 @@ test('live SOS locations are session-owned and visible only to appointed desktop
     if (sql.includes('FROM USER_ROLES')) return [[{ code: roles.get(params[0]) }]];
     if (sql.includes('CONSENT_RECORDS')) return [[{ is_granted: consent }]];
     if (sql.includes('INSERT INTO PHI_ACCESS_LOGS')) {
-      assert.deepEqual(params.slice(0, 5), [21, null, 'EMERGENCY_ALERTS', 0, 'Live Response Map']);
+      assert.deepEqual(params.slice(0, 5), [21, null, 'EMERGENCY_ALERTS', 0, 'Emergency Response Map']);
       auditedReads++;
       return [{}];
     }

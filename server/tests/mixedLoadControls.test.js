@@ -44,6 +44,26 @@ test('admission keeps unfinished database work counted and reserves four SOS slo
   assert(resumed);
 });
 
+test('transactions set read-committed isolation before beginning only when requested', async t => {
+  process.env.DB_PASSWORD ||= 'fixture-only';
+  const { pool } = await import('../src/db/pool.js');
+  const { inTransaction } = await import('../src/db/transaction.js');
+  const events = [];
+  t.mock.method(pool, 'getConnection', async () => ({
+    async query(sql) { events.push(sql); },
+    async beginTransaction() { events.push('begin'); },
+    async commit() { events.push('commit'); },
+    release() { events.push('release'); },
+  }));
+
+  const work = () => events.push('work');
+  await inTransaction(work);
+  assert.deepEqual(events.splice(0), ['begin', 'work', 'commit', 'release']);
+
+  await inTransaction(work, { readCommitted: true });
+  assert.deepEqual(events, ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED', 'begin', 'work', 'commit', 'release']);
+});
+
 test('transaction retry only repeats work after a confirmed pre-commit rollback', async t => {
   process.env.DB_PASSWORD ||= 'fixture-only';
   const { pool } = await import('../src/db/pool.js');

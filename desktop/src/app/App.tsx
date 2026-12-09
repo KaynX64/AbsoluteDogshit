@@ -1,4 +1,4 @@
-import { consoleNavigation } from './consoleNavigation';
+import { consoleNavigation, EMERGENCY_RESPONSE_MAP_LABEL } from './consoleNavigation';
 import { useKeyboardPressFeedback, useWorkspaceMotion } from '../shared/ui/selectionMotion';
 import { useConfirmAction } from '../shared/ui/ConfirmAction';
 import { useActionFeedback } from '../shared/ui/feedback';
@@ -495,7 +495,7 @@ const handleChangePassword = async (e: React.FormEvent) => {
           {destination === 'qualifications' && <QualificationWorkspace key={user.user_id} />}
           {(destination === 'alertHistory' || destination === 'reports') && <ResponderRecords key={destination} history={destination === 'alertHistory'} />}
           {destination === 'liveResponseMap' && (
-            <React.Suspense fallback={<p role="status">Loading Live Response Map…</p>}>
+            <React.Suspense fallback={<p role="status">Loading {EMERGENCY_RESPONSE_MAP_LABEL}…</p>}>
               <LiveResponseMap />
             </React.Suspense>
           )}

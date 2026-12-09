@@ -182,7 +182,7 @@ Active alert cards show the person, status and reported location. **View details
 - **Quiet** keeps automatic incident delivery with vibration and suppresses the in-app siren. Background alerts use the quiet channel.
 - **Off duty** pauses automatic incident updates and background SOS delivery after the setting saves. Use **Refresh incidents** to check manually.
 
-With a current community responder appointment, choose an active SOS in the **Responder Hub** and tap **Share live location**. Desktop dispatch can see your position. Tap **Stop sharing** to end the share. It also ends when you leave the hub, background the app, go off duty, or the SOS closes. [Live Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
+With a current community responder appointment, choose an active SOS in the **Responder Hub** and tap **Share live location**. Desktop dispatch can see your position. Tap **Stop sharing** to end the share. It also ends when you leave the hub, background the app, go off duty, or the SOS closes. [Emergency Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
 
 Allow Android notifications for background delivery. The hub shows when delivery settings are still syncing and offers **Retry delivery settings** after a failed save. Use **Test siren for 3 seconds** to check the in-app sound. For the server rollout, see [migration 012](../server/docs/migrations/MIGRATION-PLAN.md#fresh-and-existing-databases).
 

@@ -76,7 +76,7 @@ export function registerLiveResponseRoutes(router) {
         viewerUserId: req.user.user_id,
         table: 'EMERGENCY_ALERTS',
         recordId: 0,
-        purpose: 'Live Response Map',
+        purpose: 'Emergency Response Map',
         ipAddress: req.ip,
       });
     }

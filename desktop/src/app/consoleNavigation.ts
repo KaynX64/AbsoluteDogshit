@@ -6,6 +6,8 @@ const consultationViews = [
   { key: 'analytics', label: 'Analytics',        icon: 'monitoring' },
 ];
 
+export const EMERGENCY_RESPONSE_MAP_LABEL = 'Emergency Response Map';
+
 const navByRole: Record<string, { key: string; label: string; icon: string }[]> = {
   ADMIN: [
     { key: 'users',     label: 'Users & roles',    icon: 'manage_accounts' },
@@ -32,7 +34,7 @@ const navByRole: Record<string, { key: string; label: string; icon: string }[]> 
 
 export function consoleNavigation(role: string) {
   return [...(navByRole[role] ?? navByRole.ADMIN),
-    { key: 'liveResponseMap', label: 'Live Response Map', icon: 'map' },
+    { key: 'liveResponseMap', label: EMERGENCY_RESPONSE_MAP_LABEL, icon: 'map' },
     { key: 'qualifications', label: 'Responder qualifications', icon: 'verified_user' },
     { key: 'alertHistory', label: 'Alert history', icon: 'history' },
     { key: 'reports', label: 'Incident reports', icon: 'assignment' },

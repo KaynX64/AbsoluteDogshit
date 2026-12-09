@@ -1,10 +1,10 @@
-# Live Response Map
+# Emergency Response Map
 
 ## Desktop dispatch
 
-Open **Live Response Map** in the desktop sidebar. Access requires a desktop sign-in and a current staff responder appointment backed by a live response staff role. The map shows open SOS locations and the latest position of each responder who is sharing. Click a roster entry to locate it on the map. Selecting a responder also displays their GPS accuracy radius.
+Open **Emergency Response Map** in the desktop sidebar. Access requires a desktop sign-in and a current staff responder appointment backed by a live response staff role. The map shows open SOS locations and the latest position of each responder who is sharing. Click a roster entry to locate it on the map. Selecting a responder also displays their GPS accuracy radius. Select **Campus view** to return to PSU Lingayen.
 
-The map refreshes roughly every four seconds. A responder marker changes appearance after 15 seconds without an update and expires after 60 seconds. The bundled basemap covers PSU Lingayen and nearby streets. Coordinates outside that coverage can still appear as markers. The desktop renders the basemap locally. Map data comes from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+The map refreshes roughly every four seconds. A responder marker changes appearance after 15 seconds without an update and expires after 60 seconds. Leaflet renders the bundled basemap locally without a map API key. Campus detail covers PSU Lingayen and nearby streets. Coordinates outside that coverage can still appear as markers. Live positions require a connection to the HealthLink API. Map data comes from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 ## Mobile sharing
 

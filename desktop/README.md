@@ -26,6 +26,16 @@ npm run dist
 
 The Windows executable embeds the LeoVital icon from `src/assets/valetudo_icon.ico`. Packaged taskbar pins and the installer-created Start Menu shortcut use that icon. Old development shortcuts with the release application ID can make Windows show the Electron icon for the console. Development now uses its own ID. If a stale pin still shows Electron, unpin it and pin **LeoVital HealthLink** from the Start Menu.
 
+### Tailscale demo installer
+
+Set `apiBaseUrl` in `app-config.json` to the Tailscale HTTPS origin, such as `https://100.82.14.107:5000`. Generate the matching server certificate with `..\mobile\run-android-cert.bat` and restart the API if it is already running. The build checks that `../server/certs/cert.pem` covers the configured IP and is signed by `../server/certs/android-dev-ca.pem`.
+
+```powershell
+npm run dist:demo
+```
+
+Run `release/tailscale-demo/LeoVitalHealthLink-TailscaleDemo-Setup-<version>.exe` as the Windows user who will run the app. Setup imports the bundled public CA into that user's **Trusted Root Certification Authorities** store. Accept the Windows trust prompt if it appears. On an import failure, setup displays a warning. The standard `npm run dist` produces the general installer without a CA import.
+
 ## Verification
 
 ```powershell
@@ -139,7 +149,7 @@ Feature controllers and their views live in `src/features/`. See the [code-slice
 
 Non-clinical Qualified Responders can acknowledge an incident, view its limited details and open the map. Acknowledgment keeps the incident active. Dispatch, Resolve, False alarm and official incident reporting require authorized response staff; the Qualified Responder flag never removes existing staff permissions. Access is checked live by the API and shared across the desktop SOS controls. Deploy the server restrictions before updated clients; older clients receive a permission error for forbidden actions.
 
-Open **Live Response Map** from the sidebar after signing in with a current staff responder appointment. The map shows active SOS incidents and community responders who chose to share. Select a responder in the list to center the map and see when the last fix arrived and its GPS accuracy. [Live Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
+Open **Emergency Response Map** from the sidebar after signing in with a current staff responder appointment. Leaflet draws the bundled PSU Lingayen basemap locally and shows active SOS pins and community responders who chose to share. Select a responder in the list to center the map and see when the last fix arrived and its GPS accuracy. [Emergency Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
 
 In the development dispatch console, **Trigger live SOS** creates an alert through the configured API, displays the accepted alert ID, and refreshes the active list. Use an isolated test API with synthetic accounts. The dispatch worker sends notifications to other eligible responders, so use a second responder account to verify delivery. **Test OS tray banner** checks local sound and tray notifications.
 

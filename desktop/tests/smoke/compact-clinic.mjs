@@ -253,16 +253,19 @@ try {
     }, process.argv.includes('--dark') ? 'dark' : 'light');
   };
   if (process.argv.includes('--live-map-only')) {
-    const mapLink = "Array.from(document.querySelectorAll('.sb-item')).find(item => item.textContent.includes('Live Response Map'))";
+    const mapLink = "Array.from(document.querySelectorAll('.sb-item')).find(item => item.textContent.includes('Emergency Response Map'))";
     assert.equal(await run(`Boolean(${mapLink})`), false, 'map navigation requires the live capability');
     await run("smoke.state.liveMapAllowed = true; window.dispatchEvent(new Event('focus'))");
     await wait(mapLink);
     await run(`(${mapLink}).click()`);
     const responderPin = "document.querySelector('.live-response-pin--responder')";
     await wait(responderPin);
+    assert.equal(await run("document.querySelector('.live-response h1').textContent"), 'Emergency Response Map');
     assert.equal(await run("document.querySelectorAll('.live-response-pin').length"), 2);
     assert.ok(await run("document.querySelector('.live-response__map').clientWidth") >= 450, 'the map fills the workspace');
     assert.equal(await run("document.querySelectorAll('.live-response__map canvas').length"), 1, 'the campus map renders offline');
+    assert.equal(await run("document.querySelector('.live-response__campus-label').textContent"), 'Pangasinan State University');
+    assert.match(await run("document.querySelector('.live-response__attribution').textContent"), /OpenStreetMap contributors/);
     await run("smoke.click('Fixture Responder', '.live-response__entry')");
     await wait(`${responderPin}.classList.contains('is-selected')`);
     const initialPosition = await run(`${responderPin}.style.transform`);
@@ -275,7 +278,7 @@ try {
     await run("smoke.state.liveMapDenied = true");
     await wait("document.querySelector('.live-response__status').textContent === 'Map access ended'");
     assert.equal(await run("document.querySelectorAll('.live-response-pin').length"), 0, 'revoked access clears every marker');
-    console.log('Live Response Map checks passed.');
+    console.log('Emergency Response Map checks passed.');
   } else if (process.argv.includes('--clinic-themes-only')) {
     await checkClinicThemes();
     console.log('Clinic theme checks passed. Screenshots: ' + screenshots);

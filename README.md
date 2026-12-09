@@ -268,6 +268,8 @@ With local MySQL running, the base schema loaded, and the API environment, TLS f
 
 The script uses `MYSQL_ROOT_PASSWORD` from the repository-root `.env` to create `valetudo_app` for the API's MySQL client address and apply any pending local migrations. It saves the generated runtime password in `server/.env` and launches `npm start`. Rerunning setup verifies existing credentials without rotating the password. Add `-SetupOnly` to configure and verify the database without starting the API.
 
+After setup, run `.\runserver.bat` from the repository root to start the configured API. The launcher waits 20 seconds after each failed attempt and tries again. It exits after a clean shutdown.
+
 ### 🖥️ 2. Run the desktop console
 
 From the repository root, check `apiBaseUrl` in [`desktop/app-config.json`](desktop/app-config.json) and run the console.

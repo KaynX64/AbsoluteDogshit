@@ -22,7 +22,7 @@ Project-wide guidance lives here. Module setup starts from each module's README 
 - [Responder qualification process](../server/docs/workflows/RESPONDER-QUALIFICATIONS.md) — applications, clinic assessments, appointment access, rollout and synthetic data.
 - [Structured prescribing API](../server/docs/workflows/STRUCTURED-PRESCRIBING.md) · [Prescribing rollout and checks](../server/docs/workflows/PRESCRIBING-ROLLOUT.md).
 - [Responder records](../server/docs/workflows/RESPONDER-RECORDS.md) — alert history, desktop drafts, read-only mobile reports, permissions and migration 015.
-- [Live Response Map](../server/docs/workflows/LIVE-RESPONSE-MAP.md) — desktop dispatch access, mobile location sharing and basemap coverage.
+- [Emergency Response Map](../server/docs/workflows/LIVE-RESPONSE-MAP.md) — desktop dispatch, mobile location sharing and campus map coverage.
 - [Server route map](../server/src/routes/AGENTS.md) · [Server utilities](../server/src/utils/AGENTS.md).
 - [Desktop code-slice index](../desktop/docs/CODESLICE.md) · [Mobile code-slice index](../mobile/lib/screens/CODESLICE.md).
 

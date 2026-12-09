@@ -10,7 +10,8 @@
     "test:smoke": "node tests/smoke/packaged.mjs",
     "test:layout": "node tests/smoke/compact-clinic.mjs",
     "preview": "vite preview",
-    "dist": "npm run build && electron-builder --win --x64"
+    "dist": "npm run build && electron-builder --win --x64",
+    "dist:demo": "npm run build && node scripts/build-demo-installer.mjs"
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "13.0.3",

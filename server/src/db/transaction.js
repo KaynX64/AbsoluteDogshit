@@ -23,7 +23,7 @@ async function runTransaction(work, { readCommitted, retry, shortWait, sessionLo
       lockHeld = true;
     }
     if (shortWait) await connection.query('SET SESSION innodb_lock_wait_timeout = 1');
-    if (isolation) await connection.query(`SET TRANSACTION ISOLATION LEVEL ${isolation}`);
+    if (readCommitted) await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     await connection.beginTransaction();
     phase = 'work';
     const result = await work(connection);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { circle, divIcon, geoJSON, map, marker, type Circle, type LatLngTuple, type Map as LeafletMap, type Marker, type PathOptions } from 'leaflet';
 import type { GeoJsonObject } from 'geojson';
 import 'leaflet/dist/leaflet.css';
+import { EMERGENCY_RESPONSE_MAP_LABEL } from '../../app/consoleNavigation';
 import { API_BASE_URL } from '../../config/api';
 import Icon from '../../shared/ui/Icon';
 import { useResponderAccess } from './ResponderAccess';
@@ -62,7 +63,7 @@ export default function LiveResponseMap() {
   const { canViewLiveMap } = useResponderAccess();
   return canViewLiveMap
     ? <AuthorizedMap />
-    : <section className="live-response" data-workspace-view><h1>Live Response Map</h1><p>Map access requires a current staff responder appointment.</p></section>;
+    : <section className="live-response" data-workspace-view><h1>{EMERGENCY_RESPONSE_MAP_LABEL}</h1><p>Map access requires a current staff responder appointment.</p></section>;
 }
 
 function AuthorizedMap() {
@@ -221,7 +222,7 @@ function AuthorizedMap() {
   return (
     <section className="live-response" data-workspace-view>
       <header className="live-response__head">
-        <div><h1>Live Response Map</h1><p>PSU Lingayen campus</p></div>
+        <div><h1>{EMERGENCY_RESPONSE_MAP_LABEL}</h1><p>PSU Lingayen campus</p></div>
         <span className={`live-response__status${status === 'live' ? ' is-live' : ''}`} role="status">{statusText}</span>
       </header>
       <div className="live-response__body">
