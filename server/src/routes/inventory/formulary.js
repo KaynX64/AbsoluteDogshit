@@ -12,10 +12,15 @@ export function registerFormularyRoutes(router, io) {
 
   // Validate and create a formulary entry and publish the inventory refresh.
   router.post('/medicines', authenticateToken, requireRoles('NURSE', 'DOCTOR', 'ADMIN'), async (req, res) => {
-    const { name, generic_name, form, strength, unit, reorder_level: rawReorderLevel } = req.body;
+    const { name, generic_name, form, strength, unit, reorder_level: rawReorderLevel } = req.body ?? {};
 
-    if (!name || !generic_name || !form || !strength) {
-      return res.status(400).json({ error: 'name, generic_name, form, and strength are required.' });
+    const fields = { name, generic_name, form, strength, unit: unit || 'pcs' };
+    const fieldLengths = { name: 150, generic_name: 150, form: 50, strength: 50, unit: 20 };
+    for (const [field, value] of Object.entries(fields)) {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > fieldLengths[field]) {
+        return res.status(400).json({ error: `${field} must contain 1 to ${fieldLengths[field]} characters.` });
+      }
+      fields[field] = value.trim();
     }
 
     const reorder_level = rawReorderLevel === undefined || rawReorderLevel === null || rawReorderLevel === ''
@@ -26,12 +31,11 @@ export function registerFormularyRoutes(router, io) {
     }
 
     try {
-      const medicineId = await createMedicine({ name, generic_name, form, strength, unit, reorder_level, userId: req.user.user_id, ipAddress: req.ip });
+      const medicineId = await createMedicine({ ...fields, reorder_level, userId: req.user.user_id, ipAddress: req.ip });
 
       if (io) io.emit('inventory:updated');
-
       res.status(201).json({
-        message: `Medicine "${name}" (${generic_name}) added to hospital formulary.`,
+        message: `Medicine "${fields.name}" (${fields.generic_name}) added to hospital formulary.`,
         medicineId,
       });
     } catch (error) {

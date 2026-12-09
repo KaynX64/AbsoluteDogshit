@@ -5,16 +5,17 @@
 ## DT-04 · desktop/src/features/inventory/InventoryManager.tsx
 
 Presentation: `InventoryAlerts.tsx`, `InventoryLogs.tsx`.
+Anchor commit: `01d5be3` with working-tree formulary and catalog changes.
 
 | # | Lines | Anchor | Entry point |
 |---|---|---|---|
-| 1 | 3-63 | — | Imports and declarations |
-| 2 | 64-172 | export default function | export default function |
-| 3 | 173-352 | const fetchBatches | const fetchBatches |
-| 4 | 353-374 | const handleDeductStock | const handleDeductStock |
-| 5 | 375-415 | const handleReceiveStock | const handleReceiveStock |
-| 6 | 416-455 | const handleAdjustStock | const handleAdjustStock |
-| 7 | 456-970 | const handleCreateMedicine | const handleCreateMedicine |
-| 8 | 971-992 | <InventoryAlerts | <InventoryAlerts |
-| 9 | 993-1181 | <InventoryLogs | <InventoryLogs |
-| 10 | 1182-1247 | confirmDialog && | confirmDialog && |
+| 1 | 3-64 | — | Imports and declarations |
+| 2 | 65-182 | export default function | Inventory state and reads |
+| 3 | 183-362 | const fetchBatches | Fetching, filters and mutation feedback |
+| 4 | 363-384 | const handleDeductStock | Manual dispense |
+| 5 | 385-406 | const handleReceiveStock | Stock receiving |
+| 6 | 407-445 | const handleAdjustStock | Stock adjustment |
+| 7 | 446-974 | const handleCreateMedicine | Formulary registration, duplicate feedback and scrollable lot catalog |
+| 8 | 975-987 | <InventoryAlerts | Expiry and stock alerts |
+| 9 | 988-1185 | <InventoryLogs | Stock logs and formulary panel |
+| 10 | 1186-1231 | confirmDialog && | Confirmation modal |
