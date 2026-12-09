@@ -1,7 +1,7 @@
 import { ensureColumns, ensureEnum } from './schema.js';
 
 export default {
-  version: 23,
+  version: 26,
   name: 'Staff responder assignment at account creation',
   async schema(connection) {
     await ensureColumns(connection, [

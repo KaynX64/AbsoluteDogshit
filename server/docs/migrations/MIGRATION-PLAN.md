@@ -57,3 +57,4 @@ The command creates the first account with the Admin role on an empty database. 
 The runner uses a MySQL session lock and commits data backfills together with the ledger update. Schema statements run outside that transaction because MySQL DDL can commit implicitly. [MySQL locking functions](https://dev.mysql.com/doc/refman/8.0/en/locking-functions.html) · [Statements that cause implicit commits](https://dev.mysql.com/doc/refman/8.0/en/implicit-commit.html)
 
 - Migration 022 adds durable session revocation and scoped offline sync. [Production rollout and database provisioning](PRODUCTION-SECURITY.md)
+- Migration 023 adds the account import receipt table used to recognize completed CSV batches. Migration 024 widens its account count. Migration 025 adds filenames and undo status. [Migration catalog](MIGRATION-CATALOG.md)

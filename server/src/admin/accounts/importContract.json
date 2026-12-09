@@ -1,0 +1,18 @@
+{
+  "roles": ["STUDENT", "FACULTY", "NON_TEACHING", "NURSE", "DOCTOR", "DENTIST", "EMERGENCY_RESPONDER", "ADMIN"],
+  "columns": ["first_name", "last_name", "email", "phone", "role_code", "is_active", "student_no", "course", "year_level", "faculty_no", "employee_no", "license_no", "admin_no", "specialty", "department", "position"],
+  "commonColumns": ["first_name", "last_name", "email", "phone", "role_code", "is_active"],
+  "patientRoles": ["STUDENT", "FACULTY", "NON_TEACHING"],
+  "healthProfileColumns": ["blood_type", "height", "weight", "allergies", "chronic_conditions", "sex", "date_of_birth", "emergency_contact_name", "emergency_contact_phone"],
+  "defaults": ["role_code", "is_active", "course", "year_level", "specialty", "department", "position"],
+  "profileFields": {
+    "STUDENT": ["student_no", "course", "year_level"],
+    "FACULTY": ["faculty_no", "department", "position"],
+    "NON_TEACHING": ["employee_no", "department", "position"],
+    "NURSE": ["license_no", "department", "specialty"],
+    "DOCTOR": ["license_no", "department", "specialty"],
+    "DENTIST": ["license_no", "department", "specialty"],
+    "EMERGENCY_RESPONDER": ["license_no", "department", "specialty"],
+    "ADMIN": ["admin_no", "license_no", "department", "specialty"]
+  }
+}

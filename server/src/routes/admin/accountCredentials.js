@@ -1,5 +1,6 @@
 // Handles account creation and password resets under the admin user-management rules.
 
+import { checkInitialPassword, insertNewAccount, newAccountProfile } from '../../admin/accounts/createAccount.js';
 import { saveHealthProfile } from '../../admin/accounts/healthProfile.js';
 import { pool } from '../../db/pool.js';
 import { requirePermission, resolveAdminPermissions } from '../../middleware/rbac.js';
@@ -92,27 +93,11 @@ export function registerAccountCredentialRoutes(router, io) {
   // Create an account, its role and profiles, and any applicable administrator grants.
   router.post('/users', requirePermission('USERS_MANAGE'), async (req, res) => {
     const {
-      first_name,
-      last_name,
-      email,
-      phone,
-      password,
-      role_code,
-      is_active = true,
-      student_no,
-      course,
-      year_level,
-      faculty_no,
-      employee_no,
-      license_no,
-      admin_no,
-      specialty,
-      department,
-      position,
-      admin_permissions,
-      health_profile,
+      first_name, last_name, email, password, is_active = true, admin_permissions, health_profile,
       is_qualified_responder,
     } = req.body;
+    const role_code = typeof req.body.role_code === 'string' ? req.body.role_code.trim().toUpperCase() : '';
+    const account = { ...req.body, role_code };
 
     // ── Validation ────────────────────────────────────────────────
     if (!first_name || !last_name || !email || !password || !role_code) {
@@ -139,19 +124,16 @@ export function registerAccountCredentialRoutes(router, io) {
     // Admin-created accounts previously only needed 8 characters, while a
     // user changing their OWN password had to pass the full policy. PHI
     // accounts should not end up weaker because an admin created them.
-    const strength = evaluatePasswordStrength(String(password), {
-      email: String(email).trim(),
-      firstName: String(first_name).trim(),
-      lastName: String(last_name).trim(),
-    });
+    const strength = checkInitialPassword(password, account);
     if (!strength.isValid) {
       return res.status(400).json({ error: strength.issues.join(' ') });
     }
 
-    if (role_code === 'STUDENT' && year_level != null && year_level !== '' &&
-        (!['number', 'string'].includes(typeof year_level) || !Number.isInteger(Number(year_level)) ||
-         Number(year_level) < 1 || Number(year_level) > 6)) {
-      return res.status(400).json({ error: 'Year level must be a whole number from 1 to 6.' });
+    let profile;
+    try {
+      profile = newAccountProfile(account);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
     }
 
     const isCampusRole = ['STUDENT', 'FACULTY', 'NON_TEACHING'].includes(role_code);
@@ -211,96 +193,13 @@ export function registerAccountCredentialRoutes(router, io) {
       }
       const roleId = roleRows[0].role_id;
 
-      // Hash the password with bcrypt
       const passwordHash = await bcrypt.hash(String(password), 10);
 
       if (assignResponder) {
         // Lock in the same order as roster cutover and the qualification worker.
         await lockQualificationRoster(connection);
       }
-
-      // Insert core USERS identity row
-      const [insertResult] = await connection.query(
-        `INSERT INTO USERS (email, password_hash, first_name, last_name, phone, is_active, requires_responder_appointment)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-          email.trim(),
-          passwordHash,
-          first_name.trim(),
-          last_name.trim(),
-          phone ? String(phone).trim() : null,
-          is_active ? 1 : 0,
-          isResponseStaff ? 1 : 0,
-        ]
-      );
-      const newUserId = insertResult.insertId;
-
-      // Assign the RBAC role
-      await connection.query(
-        'INSERT INTO USER_ROLES (user_id, role_id) VALUES (?, ?)',
-        [newUserId, roleId]
-      );
-
-      // Role-specific sub-profile row
-      if (role_code === 'STUDENT') {
-        if (!student_no || !String(student_no).trim()) {
-          throw new Error('Student number is required for STUDENT accounts.');
-        }
-        await connection.query(
-          `INSERT INTO STUDENT_PROFILES (user_id, student_no, course, year_level)
-         VALUES (?, ?, ?, ?)`,
-          [
-            newUserId,
-            String(student_no).trim(),
-            course ? String(course).trim() : 'General',
-            Number(year_level) || 1,
-          ]
-        );
-      } else if (isResponseStaff || role_code === 'ADMIN') {
-        if (isResponseStaff && !isEmergencyResponder && !(license_no && String(license_no).trim())) {
-          throw new Error('A PRC license number is required for DOCTOR, DENTIST and NURSE accounts.');
-        }
-        // admin_no is only meaningful for ADMIN. Clinical staff leave it NULL.
-        const adminNoValue =
-          role_code === 'ADMIN' && admin_no ? String(admin_no).trim() : null;
-
-        await connection.query(
-          `INSERT INTO STAFF_PROFILES (user_id, admin_no, license_no, specialty, department)
-         VALUES (?, ?, ?, ?, ?)`,
-          [
-            newUserId,
-            adminNoValue,
-            license_no ? String(license_no).trim() : null,
-            specialty ? String(specialty).trim() : null,
-            department ? String(department).trim() : 'University Infirmary',
-          ]
-        );
-      } else if (role_code === 'FACULTY') {
-        if (!faculty_no || !String(faculty_no).trim()) {
-          throw new Error('Faculty number is required for FACULTY accounts.');
-        }
-        await connection.query(
-          `INSERT INTO FACULTY_PROFILES (user_id, faculty_no, department, position)
-         VALUES (?, ?, ?, ?)`,
-          [
-            newUserId,
-            String(faculty_no).trim(),
-            department ? String(department).trim() : 'Academic Affairs',
-            position ? String(position).trim() : 'Faculty Member',
-          ]
-        );
-      } else if (role_code === 'NON_TEACHING') {
-        await connection.query(
-          `INSERT INTO NON_TEACHING_PROFILES (user_id, employee_no, department, position)
-         VALUES (?, ?, ?, ?)`,
-          [
-            newUserId,
-            employee_no ? String(employee_no).trim() : null,
-            department ? String(department).trim() : 'General Services',
-            position ? String(position).trim() : 'Support Staff',
-          ]
-        );
-      }
+      const newUserId = await insertNewAccount(connection, account, roleId, passwordHash, profile);
 
       if (health_profile !== undefined && Object.values(health_profile).some(/* Check whether any submitted health profile field has text to save. */ value => value?.trim())) {
         await saveHealthProfile(connection, newUserId, health_profile, {

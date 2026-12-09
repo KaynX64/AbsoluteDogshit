@@ -225,10 +225,10 @@ export default function ActiveAccounts({
                         title={
                           u.admin_archetype === 'super'
                             ? 'Super Admin — unrestricted access'
-                            : `Limited Admin — ${(u.admin_permissions || []).join(', ')}`
+                            : u.admin_permissions?.length ? `Limited Admin — ${u.admin_permissions.join(', ')}` : 'No administrator grants assigned'
                         }
                       >
-                        {u.admin_archetype === 'super' ? 'SUPER' : `LIMITED · ${u.admin_permissions?.length ?? 0}`}
+                        {u.admin_archetype === 'super' ? 'SUPER' : u.admin_permissions?.length ? `LIMITED · ${u.admin_permissions.length}` : 'NO GRANTS'}
                       </span>
                     )}
                   </div></td>

@@ -14,6 +14,7 @@ import { verifyAccountLayout } from './account-layout.mjs';
 import { verifyRoundedSelects } from './rounded-selects.mjs';
 import { verifyClinicThemes } from './clinic-themes.mjs';
 import { verifyIncidentExports } from './incident-exports.mjs';
+import { readAccountImport } from '../../../server/src/admin/accounts/accountImportInput.js';
 
 // Renderer-only layout regressions: hidden Electron window, synthetic data,
 // isolated profile and blocked network. No clinic account or database is used.
@@ -95,6 +96,7 @@ try {
   await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installFixtures.toString()})({ themeMode: ${JSON.stringify(process.argv.includes('--dark') ? 'dark' : 'light')} });
     const fixtureFetch = window.fetch;
+    let importUndone = false;
     window.fetch = async (input, options) => {
       const { pathname: path, searchParams } = new URL(input.url || input, location.href);
       const many = entry => Array.from({ length: 30 }, (_, index) => entry(index + 1));
@@ -107,6 +109,45 @@ try {
         const columns = many(id => ({ columnName: 'fixture_column_' + id, dataType: 'varchar' }));
         const rows = many(id => Object.fromEntries(columns.map(({ columnName }) => [columnName, 'Fixture record ' + ((page - 1) * 15 + id)]))).slice(0, 15);
         return Response.json({ tableName: 'USERS', page, columns, rows, totalPages: 2, totalRows: 30 });
+      }
+      if (path.endsWith('/admin/db/account-import/preview')) {
+        const csv = await options.body.get('csv').text();
+        if (!csv.includes('import-fixture-101@example.invalid')) return Response.json({ error: 'Wrong fixture CSV.' }, { status: 400 });
+        const defaults = JSON.parse(options.body.get('defaults'));
+        if (defaults.role_code !== 'STUDENT' || defaults.course !== 'Computing' ||
+            ['department', 'position', 'specialty'].some(field => Object.hasOwn(defaults, field))) {
+          return Response.json({ error: 'Expected only student profile defaults.' }, { status: 400 });
+        }
+        const accounts = csv.split('\\r\\n').slice(1).map(row => row.split(','));
+        const hasErrors = accounts.some(([firstName]) => !firstName);
+        return Response.json({
+          ...(hasErrors ? {} : { batchId: 'fixture-batch', previewToken: 'fixture-preview' }),
+          rows: accounts.map(([firstName, lastName, email, role, student_no, blood_type, height, weight, allergies], index) => ({
+            line: index + 2, errors: firstName ? [] : ['First name is required.'], account: {
+              firstName, lastName, email, role, active: true, profile: { student_no, course: 'Computing' },
+              ...(blood_type ? { healthProfile: { blood_type, height: Number(height), weight: Number(weight), allergies } } : {}),
+            },
+          })),
+        });
+      }
+      if (path.endsWith('/admin/db/account-import/commit')) {
+        if (options.body.get('batchId') !== 'fixture-batch' || options.body.get('previewToken') !== 'fixture-preview') {
+          return Response.json({ error: 'Missing preview confirmation.' }, { status: 400 });
+        }
+        const accounts = (await options.body.get('csv').text()).split('\\r\\n').slice(1);
+        const credentials = accounts.map((row, index) => ({
+          email: row.split(',')[2], password: 'fixture-password-only-' + index,
+        }));
+        return Response.json({ count: accounts.length, replayed: false, credentials }, { status: 201 });
+      }
+      if (path.endsWith('/admin/db/account-import/batches')) return Response.json({
+        batches: [{ importerId: '7', batchId: 'fixture-batch', fileName: 'fixture-roster.csv', count: 101,
+          createdAt: date, undoneAt: importUndone ? date : null }],
+        hasMore: false,
+      });
+      if (path.endsWith('/admin/db/account-import/batches/7/fixture-batch/undo') && options.method === 'POST') {
+        importUndone = true;
+        return Response.json({ replayed: false });
       }
       if (path.endsWith('/admin/users') && options?.method === 'POST') {
         smoke.state.createdAccount = JSON.parse(options.body);
@@ -162,7 +203,9 @@ try {
         return new Response('%PDF-1.4 fixture', { headers: { 'Content-Type': 'application/pdf' } });
       }
       if (path.endsWith('/emergency/incident-reports')) return Response.json(many(id => ({
-        reportId: id, alertId: id, resolvedAt: date, incidentDetails: 'Fixture incident',
+        reportId: id, alertId: id, resolvedAt: date,
+        incidentDetails: id === 1 ? 'Fixture incident ' + 'long-reference'.repeat(100) : 'Fixture incident',
+        treatmentNotes: id === 1 ? 'Fixture treatment ' + 'long-reference'.repeat(100) : null,
         patient: { name: 'Fixture patient', roleLabel: 'Student' }, alert: { responseTimeSeconds: 60 },
         documentedByName: 'Fixture responder',
       })));
@@ -595,6 +638,206 @@ try {
   const databaseImage = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(screenshots, 'database-studio.png'), Buffer.from(databaseImage.data, 'base64'));
 
+  await run("smoke.click('Import accounts', '.db-studio button')");
+  await wait("document.querySelector('dialog[open] .account-import')");
+  const commonImportColumns = ['first_name', 'last_name', 'email', 'phone', 'role_code', 'is_active'];
+  const patientColumns = ['blood_type', 'height', 'weight', 'allergies', 'chronic_conditions', 'sex',
+    'date_of_birth', 'emergency_contact_name', 'emergency_contact_phone'];
+  const patientRoles = ['STUDENT', 'FACULTY', 'NON_TEACHING'];
+  const assertImportTemplate = async (roleSuffix, profileColumns) => {
+    const download = await run(`(async () => {
+      const createObjectURL = URL.createObjectURL;
+      const click = HTMLAnchorElement.prototype.click;
+      let text;
+      let name;
+      try {
+        URL.createObjectURL = blob => {
+          text = blob.text();
+          return createObjectURL.call(URL, blob);
+        };
+        HTMLAnchorElement.prototype.click = function () { name = this.download; };
+        smoke.click('Download CSV template', 'dialog button');
+        return { name, csv: await text };
+      } finally {
+        URL.createObjectURL = createObjectURL;
+        HTMLAnchorElement.prototype.click = click;
+      }
+    })()`);
+    assert.equal(download.name, 'healthlink-account-template' + (roleSuffix ? '-' + roleSuffix : '') + '.csv');
+    const { rows } = readAccountImport(Buffer.from(download.csv), '{}');
+    const expectedRoles = roleSuffix
+      ? [roleSuffix.toUpperCase().replaceAll('-', '_')]
+      : ['STUDENT', 'FACULTY', 'NON_TEACHING', 'NURSE', 'DOCTOR', 'DENTIST', 'EMERGENCY_RESPONDER', 'ADMIN'];
+    const includesMedicalColumns = expectedRoles.some(role => patientRoles.includes(role));
+    assert.deepEqual(download.csv.split('\r\n')[0].split(','), [
+      ...commonImportColumns, ...profileColumns, ...(includesMedicalColumns ? patientColumns : []),
+    ]);
+    assert.deepEqual(rows.map(row => row.account.role_code), expectedRoles);
+    assert.ok(rows.every(row => row.errors.length === 0 && !row.account.is_active && row.account.email.endsWith('@example.invalid')));
+    for (const row of rows) {
+      if (patientRoles.includes(row.account.role_code)) {
+        assert.equal(row.healthProfile.blood_type, 'O+');
+        assert.equal(row.healthProfile.height, 165);
+        assert.equal(row.healthProfile.weight, 60);
+      } else {
+        assert.equal(row.healthProfile, null);
+      }
+    }
+  };
+  const visibleImportFields = `Array.from(document.querySelectorAll('.account-import-defaults input'))
+    .filter(input => input.getClientRects().length > 0).map(input => input.name)`;
+  assert.deepEqual(await run(visibleImportFields), [], 'mixed-role defaults start collapsed');
+  await run("document.querySelector('.account-import-mixed-defaults summary').click()");
+  assert.deepEqual(await run(visibleImportFields), ['course', 'year_level', 'department', 'position', 'specialty']);
+  await run("smoke.fill(document.querySelector('.account-import select[name=role_code]'), 'FACULTY')");
+  assert.deepEqual(await run(visibleImportFields), ['department', 'position']);
+  await assertImportTemplate('faculty', ['faculty_no', 'department', 'position']);
+  await run("smoke.fill(document.querySelector('.account-import input[name=department]'), 'Fixture faculty department')");
+  await run("smoke.fill(document.querySelector('.account-import select[name=role_code]'), 'NON_TEACHING')");
+  assert.deepEqual(await run(visibleImportFields), ['department', 'position']);
+  await assertImportTemplate('non-teaching', ['employee_no', 'department', 'position']);
+  await run("smoke.fill(document.querySelector('.account-import select[name=role_code]'), 'DOCTOR')");
+  assert.deepEqual(await run(visibleImportFields), ['department', 'specialty']);
+  await assertImportTemplate('doctor', ['license_no', 'specialty', 'department']);
+  await run("smoke.fill(document.querySelector('.account-import select[name=role_code]'), '')");
+  await assertImportTemplate('', [
+    'student_no', 'course', 'year_level', 'faculty_no', 'employee_no', 'license_no', 'admin_no', 'specialty', 'department', 'position',
+  ]);
+  await run("smoke.fill(document.querySelector('.account-import select[name=role_code]'), 'STUDENT')");
+  assert.deepEqual(await run(visibleImportFields), ['course', 'year_level']);
+  await assertImportTemplate('student', ['student_no', 'course', 'year_level']);
+  await run("smoke.fill(document.querySelector('.account-import input[name=course]'), 'Computing')");
+  const selectImportCsv = withErrors => run(`(() => {
+    const input = document.querySelector('.account-import input[type=file]');
+    const data = new DataTransfer();
+    const healthProfiles = { 0: 'O+,165.25,62.5,Fixture allergy', 1: 'A+,170,70,', 50: 'AB-,175,75,' };
+    const rows = Array.from({ length: 101 }, (_, index) => {
+      const firstName = ${withErrors} && index % 2 === 0 ? '' : 'Import';
+      return firstName + ',Fixture,import-fixture-' + (index + 1) + '@example.invalid,STUDENT,' +
+        String(index + 1).padStart(4, '0') + ',' + (healthProfiles[index] ?? ',,,');
+    });
+    const file = ['first_name,last_name,email,role_code,student_no,blood_type,height,weight,allergies', ...rows].join('\\r\\n');
+    data.items.add(new File([file], 'accounts.csv', { type: 'text/csv' }));
+    input.files = data.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const errorsOnlyCheckbox = "document.querySelector('.account-import-preview-actions input[type=checkbox]')";
+  const previewLines = "Array.from(document.querySelectorAll('.account-import-preview tbody tr'), row => Number(row.cells[0].textContent))";
+  await selectImportCsv(true);
+  await run("smoke.click('Preview import', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview-toolbar [role=status]')?.textContent.includes('51 with errors')");
+  await run("smoke.click('Next rows', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0051')");
+  await run(errorsOnlyCheckbox + '.click()');
+  assert.deepEqual(await run(previewLines), Array.from({ length: 50 }, (_, index) => 2 + index * 2));
+  assert.equal(await run("document.querySelector('.account-import-pagination span').textContent"), 'Rows 1–50 of 51');
+  assert.equal(await run("Array.from(document.querySelectorAll('.account-import-preview tbody tr')).every(row => row.cells[4].textContent === 'First name is required.')"), true);
+  await run("smoke.click('Next rows', 'dialog button')");
+  assert.deepEqual(await run(previewLines), [102]);
+  assert.equal(await run("document.querySelector('.account-import-pagination button:last-child').disabled"), true);
+  await run(errorsOnlyCheckbox + '.click()');
+  assert.deepEqual(await run(previewLines), Array.from({ length: 50 }, (_, index) => 2 + index));
+  assert.equal(await run("Array.from(document.querySelectorAll('.account-import .dialog-footer button')).some(button => button.textContent.startsWith('Create'))"), false);
+
+  await run(errorsOnlyCheckbox + '.click()');
+  await selectImportCsv(false);
+  await run("smoke.click('Preview import', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0007')");
+  assert.equal(await run(errorsOnlyCheckbox + '.checked'), false);
+  assert.equal(await run("document.querySelectorAll('.account-import-health-preview').length"), 2);
+  const openHealthProfiles = "document.querySelectorAll('.account-import-health-preview[open]').length";
+  assert.equal(await run(openHealthProfiles), 0);
+  await run("smoke.click('Expand all', '.account-import-preview-toolbar button')");
+  assert.equal(await run(openHealthProfiles), 2);
+  assert.deepEqual(await run(`Array.from(document.querySelector('.account-import-health-preview[open]').querySelectorAll('dl > div'),
+    field => [field.querySelector('dt').textContent, field.querySelector('dd').textContent])`), [
+    ['Blood type', 'O+'], ['Height (cm)', '165.25'], ['Weight (kg)', '62.5'], ['Allergies', 'Fixture allergy'],
+  ]);
+  for (const [width, height] of [[1920, 1032], [1280, 720], [1024, 720], [390, 480]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const layout = await run(`(() => {
+      const dialog = document.querySelector('.account-import-dialog[open]');
+      const body = dialog.querySelector('.account-import-body');
+      const preview = dialog.querySelector('.account-import-preview');
+      const header = dialog.querySelector('.dialog-header');
+      const footer = dialog.querySelector('.dialog-footer');
+      const titlebarHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h'));
+      const bounds = dialog.getBoundingClientRect();
+      const headerTop = header.getBoundingClientRect().top;
+      const footerTop = footer.getBoundingClientRect().top;
+      body.scrollTop = body.scrollHeight;
+      preview.scrollIntoView({ block: 'nearest' });
+      preview.scrollTop = preview.scrollHeight;
+      const bodyBounds = body.getBoundingClientRect();
+      const previewBounds = preview.getBoundingClientRect();
+      const actionsFit = [...footer.querySelectorAll('button')].every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom;
+      });
+      const result = {
+        dialogFits: bounds.left >= 8 && bounds.right <= innerWidth - 8 && bounds.top >= titlebarHeight + 8 &&
+          bounds.bottom <= innerHeight - 8 && dialog.scrollWidth <= dialog.clientWidth,
+        bodyFits: body.scrollWidth <= body.clientWidth,
+        actionsFit,
+        chromeStaysVisible: header.getBoundingClientRect().top === headerTop && headerTop >= bounds.top &&
+          footer.getBoundingClientRect().top === footerTop && footer.getBoundingClientRect().bottom <= bounds.bottom,
+        rowsScroll: preview.scrollTop > 0,
+        scrollsHorizontally: preview.scrollWidth > preview.clientWidth,
+        previewFitsAfterScrolling: previewBounds.top >= bodyBounds.top - 1 && previewBounds.bottom <= bodyBounds.bottom + 1,
+        stickyHeading: Math.abs(preview.querySelector('thead').getBoundingClientRect().top - previewBounds.top) <= 2,
+        dialogWidth: bounds.width,
+        previewHeight: preview.clientHeight,
+      };
+      preview.scrollTop = 0;
+      return result;
+    })()`);
+    const { dialogWidth, previewHeight, ...checks } = layout;
+    assert.deepEqual(checks, {
+      dialogFits: true, bodyFits: true, actionsFit: true, chromeStaysVisible: true, rowsScroll: true,
+      scrollsHorizontally: width < 600, previewFitsAfterScrolling: true, stickyHeading: true,
+    }, 'Account import layout at ' + width + '×' + height);
+    assert.ok(dialogWidth >= (width === 1920 ? 1300 : width - 50), 'Account import fills the available width');
+    assert.ok(previewHeight >= (width === 1920 ? 500 : width < 600 ? 160 : 330), 'CSV preview scales with the window height');
+    const image = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(screenshots, 'account-import-' + width + '.png'), Buffer.from(image.data, 'base64'));
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 720, deviceScaleFactor: 1, mobile: false });
+  await run("document.querySelector('.account-import-health-preview summary').click()");
+  assert.equal(await run(openHealthProfiles), 1);
+  await run("smoke.click('Expand all', '.account-import-preview-toolbar button')");
+  assert.equal(await run(openHealthProfiles), 2);
+  assert.equal(await run("document.querySelectorAll('.account-import-preview tbody tr').length"), 50);
+  await run("smoke.click('Next rows', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0051')");
+  assert.equal(await run(openHealthProfiles), 1);
+  await run("smoke.click('Collapse all', '.account-import-preview-toolbar button')");
+  assert.equal(await run(openHealthProfiles), 0);
+  await run("smoke.click('Previous rows', 'dialog button')");
+  assert.equal(await run(openHealthProfiles), 0);
+  await run("smoke.click('Next rows', 'dialog button')");
+  await run("smoke.click('Next rows', 'dialog button')");
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('0101')");
+  await run(errorsOnlyCheckbox + '.click()');
+  await wait("document.querySelector('.account-import-preview')?.textContent.includes('No rows with errors.')");
+  assert.equal(await run("document.querySelector('.account-import-pagination')"), null);
+  await run("smoke.click('Create 101 accounts', 'dialog button')");
+  await wait("document.querySelector('dialog[open] .account-import [role=status]')?.textContent.includes('101 accounts created.')");
+  assert.equal(await run("Array.from(document.querySelectorAll('dialog[open] button')).some(button => button.textContent === 'Download initial passwords')"), true);
+  await run("smoke.click('Done', 'dialog button')");
+
+  await run("smoke.click('Import history', '.db-studio button')");
+  const importHistory = 'dialog[aria-label="Import history"]';
+  const undoConfirmation = 'dialog[aria-label="Undo import"]';
+  await wait(`document.querySelector('${importHistory} tbody')?.textContent.includes('fixture-roster.csv')`);
+  await run(`smoke.click('Undo import', '${importHistory} button')`);
+  await wait(`document.querySelector('${undoConfirmation}')?.textContent.includes('101 accounts')`);
+  await run(`smoke.click('Cancel', '${undoConfirmation} button')`);
+  await wait(`!document.querySelector('${undoConfirmation}') && document.querySelector('${importHistory} tbody button')`);
+  await run(`smoke.click('Undo import', '${importHistory} button')`);
+  await run(`smoke.click('Undo import', '${undoConfirmation} button')`);
+  await wait(`document.querySelector('${importHistory} tbody')?.textContent.includes('Undone')`);
+  await run(`smoke.click('Close', '${importHistory} button')`);
+
   await run("smoke.click('Users & roles', '.sb-item')");
   await verifyAccountLayout(run, wait, async (width, height) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -617,6 +860,10 @@ try {
   await wait("document.querySelector('[aria-label=\"Mutation audit records\"] tbody')?.textContent.includes('2024-02 · Export All · 207 reports')");
   await run("smoke.click('Incident Records', '.sb-item')");
   await checkAdminScroll('Incident report list', '.incident-records input');
+  assert.equal(await run(`(() => {
+    const list = document.querySelector('[aria-label="Incident report list"]');
+    return list.textContent.includes('Fixture treatment') && list.scrollWidth === list.clientWidth;
+  })()`), true, 'long incident text stays within the list width');
   await verifyIncidentExports(run, wait, temporary);
   console.log('Database Studio and admin record panes scroll within the workspace.');
   console.log((process.argv.includes('--inspect') ? 'Compact clinic inspection completed. Screenshots: ' : 'Compact clinic layout checks passed. Screenshots: ') + screenshots);

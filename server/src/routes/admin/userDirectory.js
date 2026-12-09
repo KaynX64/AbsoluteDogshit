@@ -2,9 +2,9 @@
 
 import { pool } from '../../db/pool.js';
 import { requirePermission, resolveAdminPermissions } from '../../middleware/rbac.js';
-import { logAudit } from '../../utils/auditLogger.js';
 import { decrypt } from '../../utils/cryptoVault.js';
 import { requireSuperAdminCaller } from '../../admin/accounts/permissions.js';
+import { archiveAccounts } from '../../admin/accounts/archiveAccounts.js';
 
 // Mount directory reads and account archival.
 export function registerUserDirectoryRoutes(router, io) {
@@ -199,27 +199,7 @@ export function registerUserDirectoryRoutes(router, io) {
         }
       }
 
-      await connection.query(
-        `UPDATE USERS
-       SET is_active = FALSE,
-           is_qualified_responder = FALSE,
-           qualified_responder_since = NULL,
-           qualified_responder_note = NULL,
-           deleted_at = NOW(),
-           version = version + 1
-       WHERE user_id = ? AND deleted_at IS NULL`,
-        [targetUserId]
-      );
-      await connection.query('DELETE FROM DEVICE_TOKENS WHERE user_id = ?', [targetUserId]);
-      await logAudit(connection, {
-        userId: req.user.user_id,
-        action: 'DELETE',
-        table: 'USERS',
-        recordId: targetUserId,
-        oldValue: { is_active: Boolean(targetRows[0].is_active), deleted_at: null },
-        newValue: { operation: 'ADMIN_ARCHIVE_USER_ACCOUNT', is_active: false, deleted_at: true },
-        ipAddress: req.ip,
-      });
+      await archiveAccounts(connection, targetRows, { actorId: req.user.user_id, ipAddress: req.ip });
 
       await connection.commit();
       io?.in(`user:${targetUserId}`).disconnectSockets(true);

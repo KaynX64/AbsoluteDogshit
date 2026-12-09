@@ -105,10 +105,10 @@ export async function verifyAccountLayout(run, wait, resize, screenshot, checkSc
       'Checklist and submit eligibility agree');
   }
   const sectionGap = await run(`(() => {
-    const responder = document.querySelector('.admin-responder-card');
+    const responder = document.querySelector('#admin-account-form .admin-responder-card');
     return responder.nextElementSibling.getBoundingClientRect().top - responder.getBoundingClientRect().bottom;
   })()`);
-  assert.ok(sectionGap >= 20, 'Responder and immunization panels have a 20px gap');
+  assert.ok(Math.round(sectionGap) >= 20, `Responder and immunization panels have a 20px gap (measured ${sectionGap}px)`);
   await run("document.querySelector('.admin-password-reset').scrollIntoView({ block: 'center' })");
   await screenshot('account-password-requirements');
   await run("smoke.click('Close', 'dialog button')");

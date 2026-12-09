@@ -1,6 +1,6 @@
 import Dialog from '../../shared/ui/Dialog';
 import { NURSE_CSS, ConsoleHeader, SkeletonRows, EmptyState, StatTile, isOverdue, card, mono, iconChip, smallButton, duration } from './nursePresentation';
-import type { SosAlert, ExpectedItem, ActiveTicket } from './nurseTypes';
+import type { SosAlert, ExpectedItem } from './nurseTypes';
 import SosBand from './SosBand';
 import { useResponderAccess } from '../emergency/ResponderAccess';
 import ExpectedArrivals from './ExpectedArrivals';
@@ -128,17 +128,7 @@ export default function NurseConsole({
   /* ── Expected arrivals state ─────────────────────────────── */
   const [expected, setExpected] = useState<ExpectedItem[]>([]);
   const [loadingExpected, setLoadingExpected] = useState(false);
-  const [checkingInId, setCheckingInId] = useState<number | null>(null);
-  const [expectedFeedback, setExpectedFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [expectedQuery, setExpectedQuery] = useState('');
-
-  /* ── Confirm modal state ─────────────────────────────────── */
-  const [confirmCheckIn, setConfirmCheckIn] = useState<ExpectedItem | null>(null);
-  const [confirmTicketCheck, setConfirmTicketCheck] = useState<{
-    loading: boolean;
-    hasTicket: boolean;
-    ticket: ActiveTicket | null;
-  }>({ loading: false, hasTicket: false, ticket: null });
 
   /* ── Heartbeat — keeps "waiting 12m" honest without a reload ── */
   const [, setTick] = useState(0);
@@ -258,7 +248,6 @@ export default function NurseConsole({
 
   const fetchExpected = async () => {
     setLoadingExpected(true);
-    setExpectedFeedback(null);
     const token = localStorage.getItem('valetudo_token');
     try {
       const res = await fetch(`${API_BASE_URL}/api/appointments/expected-today`, {
@@ -366,70 +355,6 @@ export default function NurseConsole({
       }
     } catch (err) {
       setNotice({ text: 'Network error while calling the next patient.', ok: false });
-    }
-  };
-
-  const openCheckInConfirm = async (item: ExpectedItem) => {
-    setExpectedFeedback(null);
-    setConfirmCheckIn(item);
-    setConfirmTicketCheck({ loading: true, hasTicket: false, ticket: null });
-
-    const token = localStorage.getItem('valetudo_token');
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/api/appointments/patient/${item.patient_id}/active-ticket`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setConfirmTicketCheck({
-          loading: false,
-          hasTicket: data.hasActiveTicket === true,
-          ticket: data.ticket || null,
-        });
-      } else {
-        setConfirmTicketCheck({ loading: false, hasTicket: false, ticket: null });
-      }
-    } catch (_) {
-      setConfirmTicketCheck({ loading: false, hasTicket: false, ticket: null });
-    }
-  };
-
-  const executeCheckInExpected = async (item: ExpectedItem) => {
-    if (checkingInId !== null) return;
-    setCheckingInId(item.appointment_id);
-    setExpectedFeedback(null);
-    const token = localStorage.getItem('valetudo_token');
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/appointments/${item.appointment_id}/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({}),
-      });
-
-      const data = await res.json();
-
-      if (res.status === 409) {
-        setExpectedFeedback({ text: '' + data.error, ok: false });
-        await openCheckInConfirm(item);
-        fetchLiveQueue();
-        return;
-      }
-
-      if (!res.ok) throw new Error(data.error || 'Failed to check in patient.');
-
-      setExpectedFeedback({
-        text: `${item.first_name} ${item.last_name} checked in as ${data.queueTicket} at ${data.arrivalTime}.`,
-        ok: true,
-      });
-      setConfirmCheckIn(null);
-      fetchExpected();
-      fetchLiveQueue();
-    } catch (err: any) {
-      setExpectedFeedback({ text: err.message, ok: false });
-    } finally {
-      setCheckingInId(null);
     }
   };
 
@@ -643,14 +568,7 @@ export default function NurseConsole({
         noticeBanner={noticeBanner}
         expectedQuery={expectedQuery}
         setExpectedQuery={setExpectedQuery}
-        expectedFeedback={expectedFeedback}
         filteredExpected={filteredExpected}
-        checkingInId={checkingInId}
-        openCheckInConfirm={openCheckInConfirm}
-        confirmCheckIn={confirmCheckIn}
-        confirmTicketCheck={confirmTicketCheck}
-        setConfirmCheckIn={setConfirmCheckIn}
-        executeCheckInExpected={executeCheckInExpected}
         sosConfirmModal={sosConfirmModal}
       />
     );

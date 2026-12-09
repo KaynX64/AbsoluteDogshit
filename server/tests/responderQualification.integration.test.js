@@ -272,7 +272,7 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     const [[auditMigration]] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version = 16');
     await db.query('DELETE FROM SCHEMA_MIGRATIONS WHERE version >= 17');
     await db.query('ALTER TABLE USERS DROP COLUMN requires_responder_appointment');
-    assert.equal(await runMigrations(db), 7);
+    assert.equal(await runMigrations(db), 11);
     const [ledger] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version >= 16 ORDER BY version');
     assert.deepEqual(ledger[0], auditMigration);
     assert.equal(ledger[1].version, 17);

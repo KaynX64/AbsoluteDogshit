@@ -10,10 +10,11 @@ import { test } from 'node:test';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Server as SocketServer } from 'socket.io';
 import { drainServer } from '../src/bootstrap/shutdown.js';
-import formularyIngredients from '../src/db/migrations/024-formulary-ingredients.js';
+import formularyIngredients from '../src/db/migrations/027-formulary-ingredients.js';
 
 const port = Number(process.env.VALETUDO_MIGRATION_TEST_PORT);
 const skip = !port && 'Set VALETUDO_MIGRATION_TEST_PORT to test against disposable MySQL';
@@ -79,13 +80,13 @@ async function mountedApi(t) {
   t.after(() => new Promise(/* Wait for the fixture HTTP listener to finish closing. */ resolve => server.close(resolve)));
 
   // Send an authenticated request to the mounted fixture API.
-  const request = (path, { userId = 2, roles = ['DOCTOR'], method = 'GET', json, token, headers = {} } = {}) => {
+  const request = (path, { userId = 2, roles = ['DOCTOR'], method = 'GET', json, body, token, headers = {}, timeout = 7_000 } = {}) => {
     token ??= jwt.sign({ session_version: 1, jti: crypto.randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId, roles }, process.env.JWT_SECRET, { expiresIn: '5m' });
     return fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
       method,
-      signal: AbortSignal.timeout(7_000),
-      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', ...headers },
-      body: json === undefined ? undefined : JSON.stringify(json),
+      signal: AbortSignal.timeout(timeout),
+      headers: { authorization: 'Bearer ' + token, ...(body ? {} : { 'content-type': 'application/json' }), ...headers },
+      body: json === undefined ? body : JSON.stringify(json),
     });
   };
   return { request, emit };
@@ -563,6 +564,241 @@ test('campus account creation saves optional health details and rolls back inval
   assert.equal(emptyResponse.status, 201, empty.error);
   const [[emptyProfile]] = await db.query('SELECT COUNT(*) AS total FROM HEALTH_PROFILES WHERE user_id = ?', [empty.userId]);
   assert.equal(emptyProfile.total, 0);
+});
+
+test('Database Studio account import validates every role, rolls back the batch and hands off passwords once', { skip }, async t => {
+  const db = await fixture(t);
+  const { runMigrations } = await import('../src/db/migrate.js');
+  await runMigrations(db);
+  const { request } = await mountedApi(t);
+  const superAdmin = { userId: 1, roles: ['ADMIN'] };
+  const columns = ['first_name', 'last_name', 'email', 'role_code', 'student_no', 'course', 'faculty_no',
+    'employee_no', 'license_no', 'admin_no', 'is_active', 'blood_type', 'height', 'weight', 'allergies',
+    'chronic_conditions', 'sex', 'date_of_birth', 'emergency_contact_name', 'emergency_contact_phone'];
+  const csv = rows => [columns.join(','), ...rows.map(row => columns.map(
+    field => '"' + String(row[field] ?? '').replaceAll('"', '""') + '"',
+  ).join(','))].join('\r\n');
+  const roster = (email, role_code, fields = {}) => ({
+    first_name: 'CSV, Sample', last_name: 'Account', email: email + '@roster.example.test', role_code, ...fields,
+  });
+  const defaults = { role_code: 'STUDENT', is_active: 'suspended', course: 'Computing', year_level: '2', department: 'Campus services' };
+  const call = (action, file, actor = superAdmin, confirmation = {}) => {
+    const body = new FormData();
+    body.set('csv', new Blob([file], { type: 'text/csv' }), 'roster.csv');
+    body.set('defaults', JSON.stringify(defaults));
+    for (const [key, value] of Object.entries(confirmation)) body.set(key, value);
+    return request('/admin/db/account-import/' + action, { ...actor, method: 'POST', body });
+  };
+  const clean = csv([
+    roster('student', '', {
+      student_no: '0007', course: 'Nursing', is_active: 'active', blood_type: 'o+', height: '165.25', weight: '62.50',
+      allergies: 'Fixture clinical allergy', chronic_conditions: 'Fixture chronic condition', sex: 'female',
+      date_of_birth: '2004-02-29', emergency_contact_name: 'Fixture Contact', emergency_contact_phone: '09000000000',
+    }),
+    roster('faculty', 'FACULTY', { faculty_no: 'F-7', blood_type: 'AB-' }),
+    roster('support', 'NON_TEACHING', { employee_no: 'E-7', weight: '70' }),
+    roster('nurse', 'NURSE', { license_no: 'NR-7' }),
+    roster('doctor', 'DOCTOR', { license_no: 'DR-7' }),
+    roster('dentist', 'DENTIST', { license_no: 'DT-7' }),
+    roster('responder', 'EMERGENCY_RESPONDER'),
+    roster('admin', 'admin', { admin_no: 'A-7', is_active: 'active' }),
+  ]);
+
+  const limited = await request('/admin/users', { ...superAdmin, method: 'POST', json: {
+    first_name: 'Limited', last_name: 'Fixture', email: 'limited@import-test.example.test',
+    password: 's7#y7M4cj9!gDPMZ', role_code: 'ADMIN', admin_permissions: ['DATABASE_MANAGE'],
+  } });
+  assert.equal(limited.status, 201);
+  const limitedActor = { roles: ['ADMIN'], userId: (await limited.json()).userId };
+  const missingGrant = await call('preview', clean, limitedActor);
+  assert.equal(missingGrant.status, 403);
+  assert.equal((await missingGrant.json()).requiredPermission, 'USERS_MANAGE');
+  const grant = await request('/admin/users/' + limitedActor.userId + '/permissions', {
+    ...superAdmin, method: 'PUT', json: { admin_permissions: ['DATABASE_MANAGE', 'USERS_MANAGE'] },
+  });
+  assert.equal(grant.status, 200);
+  assert.equal((await call('preview', clean, limitedActor)).status, 403);
+  assert.equal((await call('preview', csv([roster('allowed', 'NON_TEACHING')]), limitedActor)).status, 200);
+
+  const [[archived]] = await db.query('SELECT email FROM USERS WHERE user_id = 5');
+  await db.query('UPDATE USERS SET deleted_at = NOW() WHERE user_id = 5');
+  const invalid = csv([
+    { ...roster('archived', 'NON_TEACHING'), email: archived.email },
+    roster('duplicate', 'NON_TEACHING'), roster('DUPLICATE', 'NON_TEACHING'), roster('unlicensed', 'NURSE'),
+    roster('invalid-blood', 'STUDENT', { student_no: 'ST-INVALID', blood_type: 'Z+' }),
+    roster('invalid-metric', 'FACULTY', { faculty_no: 'FC-INVALID', height: '450' }),
+    roster('staff-health', 'NURSE', { license_no: 'L-EXTRA', weight: '70' }),
+  ]);
+  const invalidPreview = await (await call('preview', invalid)).json();
+  assert.equal(invalidPreview.batchId, undefined);
+  assert.deepEqual(invalidPreview.rows.map(row => row.line), [2, 3, 4, 5, 6, 7, 8]);
+  assert.match(invalidPreview.rows[0].errors.join(' '), /existing or archived/);
+  assert.match(invalidPreview.rows[1].errors.join(' '), /more than once/);
+  assert.match(invalidPreview.rows[2].errors.join(' '), /more than once/);
+  assert.match(invalidPreview.rows[3].errors.join(' '), /license number/);
+  assert.match(invalidPreview.rows[4].errors.join(' '), /invalid blood type/i);
+  assert.match(invalidPreview.rows[5].errors.join(' '), /height \(cm\)/);
+  assert.match(invalidPreview.rows[6].errors.join(' '), /weight does not apply/);
+  assert.ok(invalidPreview.rows.slice(4).every(row => row.account?.healthProfile === undefined));
+
+  const previewResponse = await call('preview', '\ufeff' + clean);
+  const preview = await previewResponse.json();
+  assert.equal(previewResponse.status, 200, preview.error);
+  assert.equal(previewResponse.headers.get('cache-control'), 'no-store');
+  assert.ok(preview.batchId);
+  assert.deepEqual(preview.rows[0].account.profile, { student_no: '0007', course: 'Nursing', year_level: 2 });
+  assert.equal(preview.rows[1].account.profile.department, 'Campus services');
+  assert.equal(preview.rows[1].account.active, false);
+  assert.equal(preview.rows[7].account.active, true);
+  assert.deepEqual(preview.rows.map(row => row.account.hasHealthProfile), [true, true, true, false, false, false, false, false]);
+  assert.deepEqual(preview.rows.map(row => row.account.healthProfile), [
+    {
+      blood_type: 'O+', height: 165.25, weight: 62.5, allergies: 'Fixture clinical allergy',
+      chronic_conditions: 'Fixture chronic condition', sex: 'FEMALE', date_of_birth: '2004-02-29',
+      emergency_contact_name: 'Fixture Contact', emergency_contact_phone: '09000000000',
+    },
+    { blood_type: 'AB-' }, { weight: 70 }, undefined, undefined, undefined, undefined, undefined,
+  ]);
+  const confirmation = { batchId: preview.batchId, previewToken: preview.previewToken };
+  assert.equal((await call('commit', clean, superAdmin, confirmation)).status, 409);
+
+  await db.query(`CREATE TRIGGER reject_import_audit BEFORE INSERT ON AUDIT_LOGS
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture import audit failure'`);
+  const commit = () => call('commit', '\ufeff' + clean, superAdmin, confirmation);
+  assert.equal((await commit()).status, 500);
+  const [[rolledBack]] = await db.query(`SELECT
+    (SELECT COUNT(*) FROM USERS WHERE email LIKE '%@roster.example.test') AS accounts,
+    (SELECT COUNT(*) FROM ACCOUNT_IMPORT_BATCHES) AS batches`);
+  assert.deepEqual(rolledBack, { accounts: 0, batches: 0 });
+  await db.query('DROP TRIGGER reject_import_audit');
+
+  const outcomes = await Promise.all([commit(), commit()]);
+  assert.deepEqual(outcomes.map(response => response.status).sort(), [200, 201]);
+  const creationResponse = outcomes.find(response => response.status === 201);
+  assert.equal(creationResponse.headers.get('cache-control'), 'no-store');
+  const created = await creationResponse.json();
+  const replay = await outcomes.find(response => response.status === 200).json();
+  assert.deepEqual(replay, { count: 8, replayed: true });
+  assert.equal(created.count, 8);
+  assert.equal(new Set(created.credentials.map(row => row.password)).size, 8);
+  const [users] = await db.query(`SELECT u.user_id, u.email, u.password_hash, u.is_active, r.code,
+    (SELECT COUNT(*) FROM USER_ADMIN_PERMISSIONS g WHERE g.user_id = u.user_id) AS grants
+    FROM USERS u JOIN USER_ROLES ur USING (user_id) JOIN ROLES r USING (role_id)
+    WHERE email LIKE '%@roster.example.test' ORDER BY u.user_id`);
+  assert.deepEqual(users.map(user => user.code), ['STUDENT', 'FACULTY', 'NON_TEACHING', 'NURSE', 'DOCTOR', 'DENTIST', 'EMERGENCY_RESPONDER', 'ADMIN']);
+  assert.deepEqual(users.map(user => user.is_active), [1, 0, 0, 0, 0, 0, 0, 1]);
+  assert.equal(users[7].grants, 0);
+  const [healthProfiles] = await db.query(`SELECT h.user_id, h.blood_type, h.height, h.weight, h.allergies,
+    h.chronic_conditions, h.sex, DATE_FORMAT(h.date_of_birth, '%Y-%m-%d') AS date_of_birth,
+    h.emergency_contact_name, h.emergency_contact_phone
+    FROM HEALTH_PROFILES h JOIN USERS u USING (user_id)
+    WHERE u.email LIKE '%@roster.example.test' ORDER BY h.user_id`);
+  assert.deepEqual(healthProfiles.map(profile => profile.user_id), users.slice(0, 3).map(user => user.user_id));
+  const [studentHealth, facultyHealth, supportHealth] = healthProfiles;
+  assert.equal(studentHealth.blood_type, 'O+');
+  assert.equal(Number(studentHealth.height), 165.25);
+  assert.equal(Number(studentHealth.weight), 62.5);
+  assert.equal(studentHealth.sex, 'FEMALE');
+  assert.equal(studentHealth.date_of_birth, '2004-02-29');
+  assert.equal(studentHealth.emergency_contact_name, 'Fixture Contact');
+  assert.equal(studentHealth.emergency_contact_phone, '09000000000');
+  assert.equal(facultyHealth.blood_type, 'AB-');
+  assert.equal(Number(supportHealth.weight), 70);
+  const { decrypt } = await import('../src/utils/cryptoVault.js');
+  assert.match(studentHealth.allergies, /^enc:v2:/);
+  assert.match(studentHealth.chronic_conditions, /^enc:v2:/);
+  assert.equal(decrypt(studentHealth.allergies), 'Fixture clinical allergy');
+  assert.equal(decrypt(studentHealth.chronic_conditions), 'Fixture chronic condition');
+  for (const { email, password } of created.credentials) {
+    const user = users.find(user => user.email === email);
+    assert.equal(email === password, ['STUDENT', 'FACULTY', 'NON_TEACHING'].includes(user.code));
+    assert.equal(await bcrypt.compare(password, user.password_hash), true);
+  }
+  const adminCredentials = created.credentials.find(({ email }) => email === users[7].email);
+  const login = await request('/auth/login', { method: 'POST', json: adminCredentials });
+  assert.equal(login.status, 200);
+  const [entries] = await db.query("SELECT new_value FROM AUDIT_LOGS WHERE JSON_UNQUOTE(JSON_EXTRACT(new_value, '$.batch_id')) = ?", [preview.batchId]);
+  assert.equal(entries.length, 11);
+  assert.match(JSON.stringify(entries), /ADMIN_IMPORT_HEALTH_PROFILE/);
+  assert.doesNotMatch(JSON.stringify(entries), /Fixture clinical allergy|Fixture chronic condition|2004-02-29|165\.25/);
+  assert.ok(created.credentials.every(({ password }) => !JSON.stringify(entries).includes(password)));
+  const assign = await request('/admin/users/' + users[7].user_id + '/permissions', {
+    ...superAdmin, method: 'PUT', json: { admin_permissions: ['USERS_MANAGE'] },
+  });
+  assert.equal(assign.status, 200);
+
+  const historyPath = '/admin/db/account-import/batches';
+  const listed = await request(historyPath, superAdmin);
+  const [{ importerId, fileName, count, undoneAt }] = (await listed.json()).batches;
+  assert.deepEqual({ importerId, fileName, count, undoneAt }, { importerId: '1', fileName: 'roster.csv', count: 8, undoneAt: null });
+  const undoPath = `${historyPath}/${importerId}/${preview.batchId}/undo`;
+  const undo = actor => request(undoPath, { ...actor, method: 'POST' });
+  assert.equal((await undo(limitedActor)).status, 404);
+  assert.deepEqual((await (await request(historyPath, limitedActor)).json()).batches, []);
+
+  await db.query(`CREATE TRIGGER reject_undo_audit BEFORE INSERT ON AUDIT_LOGS
+    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture undo audit failure'`);
+  assert.equal((await undo(superAdmin)).status, 500);
+  const [[beforeUndo]] = await db.query('SELECT undone_at FROM ACCOUNT_IMPORT_BATCHES WHERE batch_id = ?', [preview.batchId]);
+  assert.equal(beforeUndo.undone_at, null);
+  const [[unarchived]] = await db.query('SELECT COUNT(*) AS total FROM USERS WHERE user_id IN (?) AND deleted_at IS NULL',
+    [users.map(user => user.user_id)]);
+  assert.equal(unarchived.total, 8);
+  await db.query('DROP TRIGGER reject_undo_audit');
+
+  const undoResponses = await Promise.all([undo(superAdmin), undo(superAdmin)]);
+  assert.ok(undoResponses.every(response => response.status === 200));
+  const undoResults = await Promise.all(undoResponses.map(response => response.json()));
+  assert.deepEqual(undoResults.map(result => result.replayed).sort(), [false, true]);
+  const [[archivedCount]] = await db.query('SELECT COUNT(*) AS total FROM USERS WHERE user_id IN (?) AND deleted_at IS NOT NULL AND is_active = 0',
+    [users.map(user => user.user_id)]);
+  assert.equal(archivedCount.total, 8);
+  assert.equal((await request('/auth/login', { method: 'POST', json: adminCredentials })).status, 403);
+  const [[retained]] = await db.query('SELECT COUNT(*) AS total FROM HEALTH_PROFILES WHERE user_id IN (?)', [users.map(user => user.user_id)]);
+  assert.equal(retained.total, 3);
+  assert.equal((await commit()).status, 409);
+});
+
+test('Database Studio previews large CSV files and commits more than 100 accounts together', { skip }, async t => {
+  const db = await fixture(t);
+  const { runMigrations } = await import('../src/db/migrate.js');
+  await runMigrations(db);
+  const { request } = await mountedApi(t);
+  const call = (action, rows, confirmation = {}) => {
+    const file = ['first_name,last_name,email,role_code', ...rows].join('\r\n');
+    const body = new FormData();
+    body.set('csv', new Blob([file], { type: 'text/csv' }), 'large-roster.csv');
+    for (const [key, value] of Object.entries(confirmation)) body.set(key, value);
+    return request('/admin/db/account-import/' + action, { userId: 1, roles: ['ADMIN'], method: 'POST', body, timeout: 60_000 });
+  };
+  const makeRow = email => `${'First'.padEnd(98, 'a')},${'Last'.padEnd(98, 'b')},${email},NON_TEACHING`;
+  const duplicateFile = [
+    makeRow('straße@large-import.example.test'),
+    ...Array.from({ length: 1100 }, (_, i) => makeRow(`sample-${i}@large-import.example.test`)),
+    makeRow('STRASSE@large-import.example.test'),
+  ];
+  assert.ok(Buffer.byteLength(duplicateFile.join('\r\n')) > 256 * 1024);
+  const duplicate = await call('preview', duplicateFile);
+  assert.equal(duplicate.status, 200);
+  const flagged = await duplicate.json();
+  assert.equal(flagged.rows.length, duplicateFile.length);
+  assert.equal(flagged.previewToken, undefined);
+  assert.deepEqual(flagged.rows.filter(row => row.errors.length).map(row => row.line), [2, duplicateFile.length + 1]);
+  assert.ok(flagged.rows[0].errors[0].includes('more than once'));
+
+  const cleanFile = duplicateFile.slice(1, 102);
+  const preview = await (await call('preview', cleanFile)).json();
+  assert.ok(preview.previewToken);
+  const confirmation = { batchId: preview.batchId, previewToken: preview.previewToken };
+  const response = await call('commit', cleanFile, confirmation);
+  const created = await response.json();
+  assert.equal(response.status, 201, created.error);
+  assert.equal(created.count, 101);
+  assert.equal(created.credentials.length, 101);
+  const replay = await (await call('commit', cleanFile, confirmation)).json();
+  assert.deepEqual(replay, { count: 101, replayed: true });
+  const [[receipt]] = await db.query('SELECT account_count FROM ACCOUNT_IMPORT_BATCHES WHERE batch_id = ?', [preview.batchId]);
+  assert.equal(receipt.account_count, 101);
 });
 
 // Verify that Terminal grants can be assigned at account creation and revoked during the same session.
@@ -1052,10 +1288,8 @@ test('a Super Admin can grant and revoke incident archive access while responder
   assert.equal(create.status, 201, created.error);
   const reviewer = { userId: created.userId, roles: ['ADMIN'] };
   const paths = ['/emergency/incident-reports', '/emergency/incident-reports/1/pdf', '/documents/incident-reports/1/pdf'];
-  for (const path of paths) assert.equal((await request(path, reviewer)).status,403,'Archive grants alone do not qualify an operational responder');
-  await db.query("INSERT INTO USER_ROLES (user_id,role_id) SELECT ?,role_id FROM ROLES WHERE code='NURSE'",[created.userId]);
-  const [qualification] = await db.query("INSERT INTO RESPONDER_APPLICATIONS (user_id,status,requested_level,form) VALUES (?,'approved','staff',JSON_OBJECT('synthetic',TRUE))",[created.userId]);
-  await db.query("INSERT INTO RESPONDER_APPOINTMENTS (user_id,application_id,level,approved_by,starts_at,expires_at) VALUES (?,?,'staff',2,UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 YEAR))",[created.userId,qualification.insertId]);
+  const pending = await request('/emergency/incident-reports/pending', reviewer);
+  assert.equal(pending.status, 403, 'Operational reports still require responder access');
   for (const path of paths) {
     const response = await request(path, reviewer);
     assert.equal(response.status, 200, path);
@@ -1072,9 +1306,9 @@ test('a Super Admin can grant and revoke incident archive access while responder
     assert.equal(response.status, 403, path);
     assert.equal((await response.json()).requiredPermission, 'INCIDENT_RECORDS_VIEW');
   }
-  const legacyAdmin = await request('/emergency/incident-reports', superAdmin);
-  assert.equal(legacyAdmin.status, 403);
-  await legacyAdmin.json();
+  const adminArchive = await request('/emergency/incident-reports', superAdmin);
+  assert.equal(adminArchive.status, 200);
+  assert.equal((await adminArchive.json())[0].reportId, 1);
   const patientPdf = await request('/documents/incident-reports/1/pdf', { userId: 5, roles: ['STUDENT'] });
   assert.equal(patientPdf.status, 200);
   assert.equal(await patientPdf.text(), '%PDF fixture');

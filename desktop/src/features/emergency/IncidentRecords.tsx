@@ -572,7 +572,7 @@ export default function IncidentRecords() {
                   }}
                 >
                   {/* Card top row */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                       <span
                         style={{
@@ -695,12 +695,13 @@ export default function IncidentRecords() {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '280px 1fr 220px',
+                      gridTemplateColumns: 'minmax(0, min(280px, 28%)) minmax(0, 1fr) minmax(0, min(220px, 22%))',
                       gap: 18,
                       alignItems: 'start',
                       background: T.surfaceMuted,
                       padding: '12px 16px',
                       borderRadius: T.radius.md,
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     {/* Patient col */}
@@ -1003,7 +1004,7 @@ export default function IncidentRecords() {
                       <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: T.primary, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                         Incident Narrative & Findings
                       </h3>
-                      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: T.ink, whiteSpace: 'pre-wrap' }}>
+                      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: T.ink, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                         {selectedRecord.incidentDetails}
                       </p>
                     </div>
@@ -1013,7 +1014,7 @@ export default function IncidentRecords() {
                       <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: T.primary, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                         Actions Taken & Medical Treatment
                       </h3>
-                      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: T.ink, whiteSpace: 'pre-wrap' }}>
+                      <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: T.ink, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                         {selectedRecord.treatmentNotes || 'No specific clinical medications or external hospital transfer required.'}
                       </p>
                     </div>

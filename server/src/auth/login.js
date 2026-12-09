@@ -14,6 +14,7 @@ import { resolveAdminPermissions } from '../middleware/rbac.js';
 import { THEME_MODES, THEME_PRESETS } from '../config/themePreferences.js';
 import { loginRoles } from './loginRoles.js';
 import { SESSION_PURPOSE } from './loginPolicy.js';
+import { verifyPassword } from './passwordHash.js';
 
 const DESKTOP_ROLES = new Set(['NURSE', 'DOCTOR', 'DENTIST', 'ADMIN', 'EMERGENCY_RESPONDER']);
 
@@ -155,7 +156,7 @@ async function loginWithPassword(req, res, authMethod) {
     const [user] = users;
     const canUsePassword = user?.email.toLowerCase() === normalizedEmail &&
       !user.password_hash.startsWith('disabled-');
-    const isMatch = await bcrypt.compare(password, canUsePassword ? user.password_hash : DUMMY_HASH);
+    const isMatch = await verifyPassword(password, canUsePassword ? user.password_hash : DUMMY_HASH);
     if (!canUsePassword || !isMatch) {
       return res.status(401).json({ error: 'Incorrect institutional email or password.' });
     }
@@ -236,7 +237,7 @@ export async function completeLogin(req, res, user, authMethod, verifiedRoles) {
       table: 'AUTH_SESSIONS',
       recordId: user.user_id,
       oldValue: null,
-      newValue: { email: user.email, roles: roleCodes, auth_method: authMethod },
+      newValue: { roles: roleCodes, auth_method: authMethod },
       ipAddress: req.ip,
     }));
   } catch (auditErr) {

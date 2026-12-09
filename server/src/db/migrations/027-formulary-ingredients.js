@@ -1,5 +1,5 @@
 export default {
-  version: 24,
+  version: 27,
   name: 'Formulary ingredient choices',
   async schema(connection) {
     await connection.query(`CREATE TABLE IF NOT EXISTS FORMULARY_INGREDIENTS (

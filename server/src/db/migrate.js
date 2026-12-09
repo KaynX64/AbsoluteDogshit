@@ -29,10 +29,24 @@ import reviewDemoAccounts from './migrations/020-review-demo-accounts.js';
 import removeDemoAccounts from './migrations/021-remove-demo-account-flag.js';
 
 import sessionSecurity from './migrations/022-session-security.js';
-import staffResponderAssignment from './migrations/023-staff-responder-assignment.js';
-import formularyIngredients from './migrations/024-formulary-ingredients.js';
+import accountImportBatches from './migrations/023-account-import-batches.js';
+import accountImportReceiptCount from './migrations/024-account-import-receipt-count.js';
+import accountImportHistory from './migrations/025-account-import-history.js';
+import staffResponderAssignment from './migrations/026-staff-responder-assignment.js';
+import formularyIngredients from './migrations/027-formulary-ingredients.js';
 
-const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts, sessionSecurity, staffResponderAssignment, formularyIngredients];
+const sharedMigrations = [
+  foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes,
+  incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission,
+  replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory,
+  auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn,
+  reviewDemoAccounts, removeDemoAccounts, sessionSecurity,
+];
+const migrationsBeforeRenumbered = [
+  ...sharedMigrations, accountImportBatches, accountImportReceiptCount, accountImportHistory,
+];
+const renumberedMigrations = [staffResponderAssignment, formularyIngredients];
+const migrations = [...migrationsBeforeRenumbered, ...renumberedMigrations];
 const requiredTables = [
   'USERS', 'ROLES', 'USER_ROLES', 'STAFF_PROFILES', 'HEALTH_PROFILES', 'EMERGENCY_ALERTS',
   'PRESCRIPTIONS', 'PRESCRIPTION_ITEMS', 'INVENTORY_LOGS', 'MEDICAL_CLEARANCES', 'AUDIT_LOGS', 'APPOINTMENTS',
@@ -107,6 +121,40 @@ export async function verifyMigrations(pool) {
   await verifyAuditHead(pool);
 }
 
+function validateHistory(entries, expectedMigrations) {
+  entries.forEach((entry, index) => {
+    const expected = expectedMigrations[index];
+    if (!expected || entry.version !== expected.version || entry.name !== expected.name ||
+        (!entry.applied_at && index < entries.length - 1)) {
+      throw new Error('Unexpected migration history at version ' + entry.version + '.');
+    }
+  });
+}
+
+async function reconcileMigrationHistory(connection, entries) {
+  const legacyStaff = entries[sharedMigrations.length];
+  if (legacyStaff?.version === 23 && legacyStaff.name === staffResponderAssignment.name) {
+    validateHistory(entries, [
+      ...sharedMigrations,
+      { version: 23, name: staffResponderAssignment.name },
+      { version: 24, name: formularyIngredients.name },
+    ]);
+    // Move both entries in one statement so retries retain their completion state.
+    await connection.query(`UPDATE SCHEMA_MIGRATIONS
+      SET version = CASE version WHEN 23 THEN 26 WHEN 24 THEN 27 END
+      WHERE version IN (23, 24)`);
+    for (const entry of entries.slice(sharedMigrations.length)) entry.version += 3;
+  }
+
+  // The renumbered entries can already exist while account imports still need upgrading.
+  const earlier = entries.filter(entry => entry.version < staffResponderAssignment.version);
+  const renumbered = entries.filter(entry => entry.version >= staffResponderAssignment.version);
+  validateHistory(earlier, migrationsBeforeRenumbered);
+  const sharedHistoryComplete = earlier[sharedMigrations.length - 1]?.applied_at;
+  validateHistory(renumbered, sharedHistoryComplete ? renumberedMigrations : []);
+  return new Map(entries.map(entry => [entry.version, entry]));
+}
+
 // Run pending upgrades in order while holding the database migration lock.
 export async function runMigrations(pool) {
   const connection = await pool.getConnection();
@@ -128,17 +176,10 @@ export async function runMigrations(pool) {
     const [entries] = await connection.query(
       'SELECT version, name, context, applied_at FROM SCHEMA_MIGRATIONS ORDER BY version',
     );
-    // Verify each ledger entry matches the expected migration and ordering.
-    entries.forEach((entry, index) => {
-      const expected = migrations[index];
-      if (!expected || entry.version !== expected.version || entry.name !== expected.name ||
-          (!entry.applied_at && index < entries.length - 1)) {
-        throw new Error('Unexpected migration history at version ' + entry.version + '.');
-      }
-    });
+    const history = await reconcileMigrationHistory(connection, entries);
     let applied = 0;
-    for (const [index, migration] of migrations.entries()) {
-      const entry = entries[index];
+    for (const migration of migrations) {
+      const entry = history.get(migration.version);
       if (entry?.applied_at) continue;
       try {
         await applyMigration(connection, migration, entry);
