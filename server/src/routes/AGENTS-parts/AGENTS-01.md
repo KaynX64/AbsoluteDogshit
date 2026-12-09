@@ -47,4 +47,6 @@ The consent-independent `GET /api/emergency/responder-access` reports live eligi
 
 `POST /api/emergency/sos/requests` requires an account-scoped request ID. An identical retry returns the original receipt. The SOS dispatch worker leases committed alerts and loads the live responder audience at delivery time. The active roster and live alert event serialize the stored SOS creation time as UTC ISO timestamps from MySQL epoch seconds. Keep `POST /api/emergency/sos` for older clients. Mobile pending reports use `?summary=1` for incident IDs and resolution timestamps.
 
+`emergency/liveResponse.js` owns process-local, expiring location shares. Keep reads behind the signed desktop session and staff appointment gate. Mobile community sessions can write their own share for an active incident. [Live Response Map workflow](../../../docs/workflows/LIVE-RESPONSE-MAP.md)
+
 Patient document lists expose `verification_url` from the PDF link builder. Committed issuance, cancellation and revocation signal `documents:updated` with the category in the patient's room.

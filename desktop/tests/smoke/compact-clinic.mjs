@@ -101,6 +101,18 @@ try {
       const { pathname: path, searchParams } = new URL(input.url || input, location.href);
       const many = entry => Array.from({ length: 30 }, (_, index) => entry(index + 1));
       const date = '2026-11-20T08:00:00.000Z';
+      if (path.endsWith('/emergency/responder-access') && smoke.state.liveMapAllowed) {
+        return Response.json({ authorized: true, tier: 'clinical', canViewLiveMap: true });
+      }
+      if (path.endsWith('/emergency/live-response')) {
+        if (smoke.state.liveMapDenied) return Response.json({}, { status: 403 });
+        const asOf = Date.now();
+        return Response.json({
+          asOf, incidents: [{ id: 7, latitude: 16.0305, longitude: 120.23, status: 'triggered', address: 'Campus grounds' }],
+          responders: [{ id: 11, alertId: 7, name: 'Fixture Responder', latitude: smoke.state.responderLatitude || 16.0301,
+            longitude: 120.231, accuracy: 8, updatedAt: asOf - (smoke.state.responderAge || 0) }],
+        });
+      }
       if (path.endsWith('/admin/db/tables')) return Response.json([
         { tableName: 'USERS' }, ...many(id => ({ tableName: 'FIXTURE_TABLE_' + id })),
       ]);
@@ -240,7 +252,31 @@ try {
       await writeFile(join(screenshots, name + '.png'), Buffer.from(capture.data, 'base64'));
     }, process.argv.includes('--dark') ? 'dark' : 'light');
   };
-  if (process.argv.includes('--clinic-themes-only')) {
+  if (process.argv.includes('--live-map-only')) {
+    const mapLink = "Array.from(document.querySelectorAll('.sb-item')).find(item => item.textContent.includes('Live Response Map'))";
+    assert.equal(await run(`Boolean(${mapLink})`), false, 'map navigation requires the live capability');
+    await run("smoke.state.liveMapAllowed = true; window.dispatchEvent(new Event('focus'))");
+    await wait(mapLink);
+    await run(`(${mapLink}).click()`);
+    const responderPin = "document.querySelector('.live-response-pin--responder')";
+    await wait(responderPin);
+    assert.equal(await run("document.querySelectorAll('.live-response-pin').length"), 2);
+    assert.ok(await run("document.querySelector('.live-response__map').clientWidth") >= 450, 'the map fills the workspace');
+    assert.equal(await run("document.querySelectorAll('.live-response__map canvas').length"), 1, 'the campus map renders offline');
+    await run("smoke.click('Fixture Responder', '.live-response__entry')");
+    await wait(`${responderPin}.classList.contains('is-selected')`);
+    const initialPosition = await run(`${responderPin}.style.transform`);
+    await run("smoke.state.responderLatitude = 16.031; smoke.state.responderAge = 22000");
+    await wait(`${responderPin}.classList.contains('is-stale')`);
+    assert.notEqual(await run(`${responderPin}.style.transform`), initialPosition, 'GPS updates move the marker');
+    assert.match(await run("document.querySelector('.live-response__roster').textContent"), /Last seen 22s ago/);
+    const capture = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(screenshots, 'live-response-map.png'), Buffer.from(capture.data, 'base64'));
+    await run("smoke.state.liveMapDenied = true");
+    await wait("document.querySelector('.live-response__status').textContent === 'Map access ended'");
+    assert.equal(await run("document.querySelectorAll('.live-response-pin').length"), 0, 'revoked access clears every marker');
+    console.log('Live Response Map checks passed.');
+  } else if (process.argv.includes('--clinic-themes-only')) {
     await checkClinicThemes();
     console.log('Clinic theme checks passed. Screenshots: ' + screenshots);
   } else if (process.argv.includes('--qualifications-only')) {

@@ -17,11 +17,12 @@ interface SidebarProps {
 }
 
 export default function Sidebar({ role, onSignOut, onChangePassword, activeItem, onItemClick, badgeCounts, showIncidentRecords, showTerminal }: SidebarProps) {
-  const { tier } = useResponderAccess();
+  const { tier, canViewLiveMap } = useResponderAccess();
   const { summary } = useIncidentReports();
   const navItems = consoleNavigation(role).filter(item =>
     (item.key !== 'incidents' || showIncidentRecords) && (item.key !== 'terminal' || showTerminal) &&
-    (!['alertHistory', 'reports'].includes(item.key) || tier === 'clinical'),
+    (!['alertHistory', 'reports'].includes(item.key) || tier === 'clinical') &&
+    (item.key !== 'liveResponseMap' || canViewLiveMap),
   );
 
   return (

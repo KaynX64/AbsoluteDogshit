@@ -139,6 +139,10 @@ Feature controllers and their views live in `src/features/`. See the [code-slice
 
 Non-clinical Qualified Responders can acknowledge an incident, view its limited details and open the map. Acknowledgment keeps the incident active. Dispatch, Resolve, False alarm and official incident reporting require authorized response staff; the Qualified Responder flag never removes existing staff permissions. Access is checked live by the API and shared across the desktop SOS controls. Deploy the server restrictions before updated clients; older clients receive a permission error for forbidden actions.
 
+Open **Live Response Map** from the sidebar after signing in with a current staff responder appointment. The map shows active SOS incidents and community responders who chose to share. Select a responder in the list to center the map and see when the last fix arrived and its GPS accuracy. [Live Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
+
+In the development dispatch console, **Trigger live SOS** creates an alert through the configured API, displays the accepted alert ID, and refreshes the active list. Use an isolated test API with synthetic accounts. The dispatch worker sends notifications to other eligible responders, so use a second responder account to verify delivery. **Test OS tray banner** checks local sound and tray notifications.
+
 `npm run test:layout` also checks community/staff SOS buttons, live permission changes, denied closure and acknowledgment across the banner, dispatch console and nurse SOS band using synthetic fixtures in a hidden window.
 
 Response staff can open **Alert history** and **Incident reports** from the sidebar. **Needs report** includes all unfinished work, **My drafts** resumes private desktop autosaves, and **Filed** is read-only with PDFs. **Save and return** preserves deferred work; over-24-hour items are highlighted. Draft conflicts preserve local text. Install server migration **015** before updated clients. [Workflow, permissions and API guide](../server/docs/workflows/RESPONDER-RECORDS.md).

@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import 'responder_roster.dart';
+import 'responder_location_share.dart';
 import 'mobile_session_data.dart';
 import '../models/responder_records.dart';
 import 'document_download.dart';
@@ -445,7 +446,11 @@ class EmergencyAlertService {
         // Invalidate any outstanding snapshot from the previous detail tier.
         _clearAccess();
       }
-      roster.setAccess(tier as String, result['isQualifiedResponder'] == true);
+      roster.setAccess(
+        tier as String,
+        result['isQualifiedResponder'] == true,
+        shareLocation: result['canShareLiveLocation'] == true,
+      );
       _qualificationExpiry?.cancel();
       final expiresAt = DateTime.tryParse(
         result['expiresAt']?.toString() ?? '',
@@ -469,6 +474,25 @@ class EmergencyAlertService {
       debugPrint('Unable to check responder access (${error.runtimeType}).');
       return false;
     }
+  }
+
+  Future<ResponderLocationShare?> startLocationShare(int incidentId) async {
+    final token = _jwt, session = _session;
+    if (token == null ||
+        !roster.canShareLiveLocation ||
+        !_automatic ||
+        roster[incidentId] == null) {
+      return null;
+    }
+    final share = await ResponderLocationShare.start(_http, token, incidentId);
+    if (!_current(session) ||
+        !roster.canShareLiveLocation ||
+        !_automatic ||
+        roster[incidentId] == null) {
+      await share?.stop();
+      return null;
+    }
+    return share;
   }
 
   Future<bool> refreshIncidents({bool manual = false}) {

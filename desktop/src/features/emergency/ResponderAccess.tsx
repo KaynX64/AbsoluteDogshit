@@ -6,12 +6,14 @@ export type ResponderTier = 'community' | 'clinical' | null;
 
 type ResponderAccess = {
   tier: ResponderTier;
+  canViewLiveMap: boolean;
   refreshAccess: (invalidate?: boolean) => Promise<ResponderTier>;
   canUpdateStatus: (status: string) => boolean;
 };
 
 const ResponderAccessContext = createContext<ResponderAccess>({
   tier: null,
+  canViewLiveMap: false,
   refreshAccess: async () => null,
   canUpdateStatus: () => false,
 });
@@ -21,6 +23,7 @@ export const useResponderAccess = () => useContext(ResponderAccessContext);
 /** One live access lookup per desktop session, shared across alerts and reports. */
 export function ResponderAccessProvider({ children }: { children: ReactNode }) {
   const [tier, setTier] = useState<ResponderTier>(null);
+  const [canViewLiveMap, setCanViewLiveMap] = useState(false);
   const tierRef = useRef<ResponderTier>(null);
   const pending = useRef<{ controller: AbortController; promise: Promise<ResponderTier> } | null>(null);
   const socket = useDesktopSocket();
@@ -30,6 +33,7 @@ export function ResponderAccessProvider({ children }: { children: ReactNode }) {
     expiryTimer.current = null;
     tierRef.current = null;
     setTier(null);
+    setCanViewLiveMap(false);
   }, []);
 
   const refreshAccess = useCallback((invalidate = false): Promise<ResponderTier> => {
@@ -52,6 +56,7 @@ export function ResponderAccessProvider({ children }: { children: ReactNode }) {
           ? access.tier as ResponderTier : null;
         tierRef.current = next;
         setTier(next);
+        setCanViewLiveMap(next === 'clinical' && access?.canViewLiveMap === true);
         if (expiryTimer.current) clearTimeout(expiryTimer.current);
         if (next && access.expiresAt) {
           const delay = Math.max(0, new Date(access.expiresAt).getTime() - Date.now());
@@ -91,6 +96,7 @@ export function ResponderAccessProvider({ children }: { children: ReactNode }) {
   const canUpdateStatus = useCallback((status: string) =>
     (tierRef.current === 'clinical' && ['acknowledged', 'dispatched', 'resolved', 'false_alarm'].includes(status)) ||
     (tierRef.current === 'community' && status === 'acknowledged'), []);
-  const value = useMemo(() => ({ tier, refreshAccess, canUpdateStatus }), [tier, refreshAccess, canUpdateStatus]);
+  const value = useMemo(() => ({ tier, canViewLiveMap, refreshAccess, canUpdateStatus }),
+    [tier, canViewLiveMap, refreshAccess, canUpdateStatus]);
   return <ResponderAccessContext.Provider value={value}>{children}</ResponderAccessContext.Provider>;
 }

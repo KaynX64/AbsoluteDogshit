@@ -139,6 +139,7 @@ class ResponderRoster extends ChangeNotifier {
       (canManageIncidents && status != IncidentStatus.triggered) ||
       (_tier == 'community' && status == IncidentStatus.acknowledged);
   bool qualified = false;
+  bool canShareLiveLocation = false;
   bool loading = false;
   bool failed = false;
   ResponderDutyMode mode = ResponderDutyMode.onDuty;
@@ -165,7 +166,7 @@ class ResponderRoster extends ChangeNotifier {
     setAccess(null, false);
   }
 
-  void setAccess(String? tier, bool isQualified) {
+  void setAccess(String? tier, bool isQualified, {bool shareLocation = false}) {
     if (_tier != tier || tier == null) {
       _incidents.clear();
       _statuses.clear();
@@ -177,6 +178,7 @@ class ResponderRoster extends ChangeNotifier {
     }
     _tier = tier;
     qualified = isQualified;
+    canShareLiveLocation = tier == 'community' && shareLocation;
     notifyListeners();
   }
 

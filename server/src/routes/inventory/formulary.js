@@ -68,7 +68,6 @@ export function registerFormularyRoutes(router, io) {
       }
 
       if (io) io.emit('inventory:updated');
-
       res.status(201).json({
         message: `Medicine "${name}" (${ingredientName}) added to hospital formulary.`,
         medicineId,

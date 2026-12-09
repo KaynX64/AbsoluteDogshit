@@ -25,6 +25,8 @@ import LoginScreen from './LoginScreen';
 import { useSessionTimeout } from './useSessionTimeout';
 
 let consoleLoad: Promise<typeof import('./consoles')> | undefined;
+const LiveResponseMap = React.lazy(() => import('../features/emergency/LiveResponseMap'));
+const responseDestinations = ['alertHistory', 'reports', 'qualifications', 'liveResponseMap'];
 
 function loadConsoles() {
   consoleLoad ??= import('./consoles').catch(error => {
@@ -94,12 +96,13 @@ function AppShell() {
   }
 
   const destination = destinationFor(activeRoleView);
+  const showResponseWorkspace = responseDestinations.includes(destination);
   const { workspace, requestWorkspace } = useWorkspaceMotion(
     activeRoleView, destination, consoleNavigation(activeRoleView).map(item => item.key),
   );
   function navigateTo(destination: string) {
     requestWorkspace(activeRoleView, destination);
-    if (destination === 'alertHistory' || destination === 'reports' || destination === 'qualifications') {
+    if (responseDestinations.includes(destination)) {
       setResponseViews(current => ({ ...current, [activeRoleView]: destination })); return;
     }
     setResponseViews(current => ({ ...current, [activeRoleView]: '' }));
@@ -397,7 +400,7 @@ const handleChangePassword = async (e: React.FormEvent) => {
         onItemClick={navigateTo}
       />
 
-      <div className="app-main" data-workspace-kind={destination === 'alertHistory' || destination === 'reports' || destination === 'qualifications' ? 'records' : 'console'}>
+      <div className="app-main" data-workspace-kind={showResponseWorkspace ? 'records' : 'console'}>
         <TopBar
           user={user}
           role={activeRoleView}
@@ -461,15 +464,15 @@ const handleChangePassword = async (e: React.FormEvent) => {
         <main
           className="app-content"
           id="desktop-workspace"
-          data-workspace-kind={destination === 'alertHistory' || destination === 'reports' || destination === 'qualifications' ? 'records' : 'console'}
+          data-workspace-kind={showResponseWorkspace ? 'records' : 'console'}
           ref={workspace}
           tabIndex={-1}
-          style={activeRoleView === 'NURSE' && nurseViewMode === 'inventory' && destination !== 'alertHistory' && destination !== 'reports' && destination !== 'qualifications'
+          style={activeRoleView === 'NURSE' && nurseViewMode === 'inventory' && !showResponseWorkspace
             ? { padding: 0, display: 'flex', minHeight: 0, overflow: 'hidden' }
             : undefined}
         >
-          <div hidden={destination === 'alertHistory' || destination === 'reports' || destination === 'qualifications'} style={{ display: destination === 'alertHistory' || destination === 'reports' || destination === 'qualifications' ? 'none' : 'contents' }}>
-          <DesktopSocketContext.Provider value={destination === 'alertHistory' || destination === 'reports' || destination === 'qualifications' ? null : desktopSocket}>
+          <div hidden={showResponseWorkspace} style={{ display: showResponseWorkspace ? 'none' : 'contents' }}>
+          <DesktopSocketContext.Provider value={showResponseWorkspace ? null : desktopSocket}>
           {activeRoleView === 'NURSE' && (
             <NurseConsole
               viewMode={nurseViewMode}
@@ -491,6 +494,11 @@ const handleChangePassword = async (e: React.FormEvent) => {
           </div>
           {destination === 'qualifications' && <QualificationWorkspace key={user.user_id} />}
           {(destination === 'alertHistory' || destination === 'reports') && <ResponderRecords key={destination} history={destination === 'alertHistory'} />}
+          {destination === 'liveResponseMap' && (
+            <React.Suspense fallback={<p role="status">Loading Live Response Map…</p>}>
+              <LiveResponseMap />
+            </React.Suspense>
+          )}
         </main>
       </div>
 

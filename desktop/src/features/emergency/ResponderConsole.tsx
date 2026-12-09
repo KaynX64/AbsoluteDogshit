@@ -15,6 +15,8 @@ export default function ResponderConsole() {
   const { tier, refreshAccess, canUpdateStatus } = useResponderAccess();
   const [updating, setUpdating] = useState<Set<number>>(new Set());
   const inFlight = useRef(new Set<number>());
+  const [sendingTestSos, setSendingTestSos] = useState(false);
+  const testSosInFlight = useRef(false);
 
   /* ── Audio alarm (identical) ─────────────────────────────── */
    const playEmergencyAlarm = () => {
@@ -174,7 +176,14 @@ export default function ResponderConsole() {
   };
 
   const handleTestFullStackSOS = async () => {
+    if (testSosInFlight.current) return;
     const token = localStorage.getItem('valetudo_token');
+    if (!token) {
+      notify('Sign in again before sending a test SOS.', true);
+      return;
+    }
+    testSosInFlight.current = true;
+    setSendingTestSos(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/emergency/sos`, {
         method: 'POST',
@@ -185,12 +194,16 @@ export default function ResponderConsole() {
           notes: 'SIMULATED SOS: PSU Lingayen Administration Building',
         }),
       });
-      if (!res.ok) {
-        const data = await res.json();
-        notify('Server SOS error. ' + (data.error || 'Check the server connection.'), true);
-      }
-    } catch (err: any) {
-      notify('Could not trigger the test SOS. ' + err.message, true);
+      const receipt = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(receipt?.message || receipt?.error || `Server returned HTTP ${res.status}.`);
+      if (!Number.isInteger(receipt?.alertId)) throw new Error('The server did not return an alert ID.');
+      notify(`Test SOS #${receipt.alertId} accepted. Check notifications from another eligible responder account.`);
+      void fetchAlerts(true);
+    } catch (err) {
+      notify(`Could not confirm the test SOS. ${err instanceof Error ? err.message : 'Check the server connection.'}`, true);
+    } finally {
+      testSosInFlight.current = false;
+      setSendingTestSos(false);
     }
   };
 
@@ -257,15 +270,16 @@ export default function ResponderConsole() {
             <button
               type="button"
               onClick={handleTestFullStackSOS}
+              disabled={sendingTestSos}
               style={{
                 padding: '6px 14px', borderRadius: T.radius.pill,
                 background: T.dangerSoft, color: T.danger,
                 border: `1px solid ${T.dangerBorder}`,
-                fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                fontSize: 12, fontWeight: 700, cursor: sendingTestSos ? 'wait' : 'pointer',
                 fontFamily: T.font,
               }}
             >
-              <Icon name="emergency" size={14} /> Trigger live SOS
+              <Icon name="emergency" size={14} /> {sendingTestSos ? 'Sending test SOS…' : 'Trigger live SOS'}
             </button>
           </div>
         </div>

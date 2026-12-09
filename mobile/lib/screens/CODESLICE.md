@@ -18,8 +18,8 @@ Sibling of this directory's `AGENTS.md`. Each mobile monolith has its own slice 
 | MB-04 | `mobile/lib/screens/responder_screen.dart` | 88 | working tree | `codeslice/MB-04-ResponderScreen.md` | Dedicated responder route using the shared incident roster and duty controls. |
 | MB-05 | `mobile/lib/screens/change_password_screen.dart` | 496 | working tree | `codeslice/MB-05-ChangePasswordScreen.md` | Change-password form with accessible field errors and a return to sign-in after success |
 | MB-06 | `mobile/lib/screens/login_screen.dart` | 485 | working tree | `codeslice/MB-06-LoginScreen.md` | Seeded-account password and PSU Google sign-in, secure session storage and role routing |
-| MB-07 | `mobile/lib/services/emergency_alert_service.dart` | 1218 | working tree | `codeslice/MB-07-EmergencyAlertService.md` | Authenticated SOS service for incident reconciliation, FCM, duty modes and foreground audio. |
-| MB-08 | `mobile/lib/widgets/responder_hub.dart` | 514 | working tree | `codeslice/MB-08-ResponderHub.md` | Shared responder entry, roster, Android duty controls and incident detail sheet |
+| MB-07 | `mobile/lib/services/emergency_alert_service.dart` | 1242 | working tree | `codeslice/MB-07-EmergencyAlertService.md` | Authenticated SOS service for incident reconciliation, live location sharing, FCM, duty modes and foreground audio |
+| MB-08 | `mobile/lib/widgets/responder_hub.dart` | 517 | working tree | `codeslice/MB-08-ResponderHub.md` | Responder entry, roster, Android duty controls, live location sharing and incident details |
 | MB-09 | `mobile/lib/screens/responder_records_view.dart` | 532 | working tree | `codeslice/MB-09-ResponderRecordsView.md` | Searchable read-only alert history and pending/filed incident reports |
 
 ---

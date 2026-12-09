@@ -707,10 +707,10 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
       )}
 
       {/* ── CATALOG & DISPENSE ──────────────────────────── */}
-      <div className="inventory-tab-panel" id="inventory-panel-catalog" role="tabpanel"
+      <div className="inventory-tab-panel inventory-catalog-tab" id="inventory-panel-catalog" role="tabpanel"
         aria-labelledby="inventory-tab-catalog" tabIndex={0} hidden={activeTab !== 'catalog'}>
       {activeTab === 'catalog' && (
-        <div>
+        <>
           <form className="inventory-lookup" onSubmit={handleBarcodeSubmit}>
             <div>
               <label htmlFor="inventory-barcode" style={fieldLabel}>Barcode or batch lookup</label>
@@ -732,7 +732,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
           </form>
 
           <div className="inventory-split inventory-catalog">
-            <div>
+            <div className="inventory-catalog-lots">
               <div style={{
                 display: 'flex', justifyContent: 'space-between',
                 alignItems: 'center', marginBottom: 12,
@@ -745,7 +745,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                 </small>
               </div>
 
-              <div className="inventory-table" style={{ maxHeight: 420 }} tabIndex={0} role="region" aria-label="Dispensable batches">
+              <div className="inventory-table inventory-catalog-table" tabIndex={0} role="region" aria-label="Dispensable batches">
                 <table className="tbl" style={{ fontSize: 12.5 }}>
                   <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
                     <tr>
@@ -894,7 +894,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
               </form>
             </div>
           </div>
-        </div>
+        </>
       )}
       </div>
 
