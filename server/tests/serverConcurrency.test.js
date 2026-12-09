@@ -1508,6 +1508,44 @@ test('formulary preserves zero reorder level and rejects deductions from archive
   assert.equal(stock.quantity_on_hand, 2);
 });
 
+test('formulary rejects duplicate registration and stock-in adds to the existing lot', { skip }, async t => {
+  const db = await fixture(t);
+  const { request } = await mountedApi(t);
+  const nurse = { userId: 3, roles: ['NURSE'], method: 'POST' };
+  const medicine = { name: 'Demo Paracetamol', generic_name: 'Paracetamol', form: 'Tablet', strength: '500 mg', unit: 'pcs' };
+  const register = fields => request('/inventory/medicines', { ...nurse, json: { ...medicine, ...fields } });
+  const results = await Promise.all([register({}), register({ name: ' demo  paracetamol ', strength: '500MG' })]);
+  assert.deepEqual(results.map(response => response.status).sort(), [201, 409]);
+  const { medicineId } = await results.find(response => response.status === 201).json();
+  const { error } = await results.find(response => response.status === 409).json();
+  assert.match(error, /already in the formulary/);
+
+  const typo = await register({ name: 'Demo Paracetmaol', generic_name: 'paracetamol', form: 'tablet' });
+  assert.equal(typo.status, 409);
+  assert.equal((await register({ name: 'DEMO PARACETAMOL', strength: '250 mg' })).status, 409);
+  const [[{ count }]] = await db.query('SELECT COUNT(*) AS count FROM MEDICINES');
+  assert.equal(count, 1);
+
+  const lot = { medicine_id: medicineId, batch_no: 'FORMULARY-TEST', manufacture_date: '2025-01-01', expiry_date: '2099-01-01' };
+  for (const [quantity_received, quantityOnHand] of [[60, 60], [25, 85]]) {
+    const response = await request('/inventory/receive', { ...nurse, json: { ...lot, quantity_received } });
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).quantityOnHand, quantityOnHand);
+  }
+  const catalog = await request('/inventory/medicines', { ...nurse, method: 'GET' });
+  const [entry] = (await catalog.json()).filter(row => row.medicine_id === medicineId);
+  assert.equal(Number(entry.available_stock), 85);
+
+  for (const different of [{ form: 'Capsule' }, { unit: 'box' },
+    { generic_name: 'Ibuprofen' }, { name: 'Demo Paracetamol XR' }]) {
+    assert.equal((await register(different)).status, 201);
+  }
+  await db.query(
+    `INSERT INTO MEDICINES (name, generic_name, form, strength, unit) VALUES ('demo paracetamol', 'Paracetamol', 'Tablet', '500mg', 'pcs')`,
+  );
+  assert.equal((await register({})).status, 409);
+});
+
 // Verify that concurrent prescription cancellations return stock and write the return ledger once.
 test('concurrent prescription cancellations return stock and write the return ledger once', { skip }, async t => {
   const db = await fixture(t);

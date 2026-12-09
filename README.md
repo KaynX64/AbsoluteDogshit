@@ -379,6 +379,14 @@ For a larger team database, run `.\SeedStuff\seed-massive.bat` from the reposito
 
 [MySQL-backed tests](server/docs/migrations/MIGRATION-PLAN.md#rehearsal-and-recovery) · [Packaged desktop checks](desktop/README.md#verification) · [Responder qualification fixture](server/docs/workflows/RESPONDER-QUALIFICATIONS.md#deployment-and-synthetic-scenarios)
 
+#### Demo inventory
+
+From `server/`, run `npm run seed:inventory -- --development-fixture` against your local development database. If several nurse accounts exist, set `INVENTORY_FIXTURE_NURSE_EMAIL` to the email of the active nurse account that should be recorded on the stock receipts.
+
+The fixture adds Demo Paracetamol (100 available tablets in two lots), Demo Cetirizine (5 available tablets), and a lot of 12 expired oral rehydration packets. Rerunning the command keeps the existing fixture lots.
+
+In **Inventory → Formulary master**, submit `demo paracetamol` with generic `paracetamol`, form `Tablet`, strength `250 mg`, and unit `pcs` to check duplicate handling. The form rejects it because Demo Paracetamol is already registered. Use **Stock-in** for deliveries that match the registered medicine and strength.
+
 ## 🔒 Privacy and security
 
 The API uses HTTPS by default and enforces session, role, and consent checks. Selected clinical fields and the desktop offline database are encrypted. Keep secrets and patient data out of version control. [Project security guidance](docs/agent-guidance/AGENTS-02.md#security-invariants)

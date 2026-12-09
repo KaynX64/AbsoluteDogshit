@@ -8,7 +8,8 @@
     "migrate": "node scripts/migrate.js",
     "bootstrap:admin": "node scripts/bootstrap-admin.js",
     "seed:development": "node scripts/seed-development.js",
-    "seed:clinic": "node scripts/seed-clinic.js"
+    "seed:clinic": "node scripts/seed-clinic.js",
+    "seed:inventory": "node scripts/seed-inventory.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1141.0",
