@@ -467,29 +467,13 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
     e.preventDefault();
     if (submittingRef.current) return;
 
-    const existingMatch = medicines.find(
-      (m) =>
-        m.name.trim().toLowerCase() === newMedName.trim().toLowerCase() &&
-        m.strength.trim().toLowerCase() === newMedStrength.trim().toLowerCase()
-    );
-
-    if (existingMatch) {
-      setConfirmDialog({
-        title: 'Duplicate Formulary Warning',
-        message: `"${newMedName} (${newMedStrength})" already exists in the formulary catalog!\n\nAre you sure you want to create another separate entry for this medicine?`,
-        confirmLabel: 'Add Duplicate',
-        isDestructive: false,
-        onConfirm: executeCreateMedicine,
-      });
-    } else {
-      setConfirmDialog({
-        title: 'Confirm Formulary Entry',
-        message: `Add new medicine to formulary?\n\n• Name: ${newMedName.trim()}\n• Generic: ${newMedGeneric.trim()}\n• Form & Strength: ${newMedForm} · ${newMedStrength.trim()}\n• Buffer threshold: ${newMedReorder} ${newMedUnit}`,
-        confirmLabel: 'Add to Formulary',
-        isDestructive: false,
-        onConfirm: executeCreateMedicine,
-      });
-    }
+    setConfirmDialog({
+      title: 'Confirm Formulary Entry',
+      message: `Save medicine to formulary?\n\n• Name: ${newMedName.trim()}\n• Generic: ${newMedGeneric.trim()}\n• Form & Strength: ${newMedForm} · ${newMedStrength.trim()}\n• Buffer threshold: ${newMedReorder} ${newMedUnit}`,
+      confirmLabel: 'Save Medicine',
+      isDestructive: false,
+      onConfirm: executeCreateMedicine,
+    });
   };
 
   const handleDeleteMedicine = (medicineId: number, medName: string) => {
@@ -609,10 +593,10 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
       )}
 
       {/* ── CATALOG & DISPENSE ──────────────────────────── */}
-      <div className="inventory-tab-panel" id="inventory-panel-catalog" role="tabpanel"
+      <div className="inventory-tab-panel inventory-catalog-tab" id="inventory-panel-catalog" role="tabpanel"
         aria-labelledby="inventory-tab-catalog" tabIndex={0} hidden={activeTab !== 'catalog'}>
       {activeTab === 'catalog' && (
-        <div>
+        <>
           <form className="inventory-lookup" onSubmit={handleBarcodeSubmit}>
             <div>
               <label htmlFor="inventory-barcode" style={fieldLabel}>Barcode or batch lookup</label>
@@ -634,7 +618,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
           </form>
 
           <div className="inventory-split inventory-catalog">
-            <div>
+            <div className="inventory-catalog-lots">
               <div style={{
                 display: 'flex', justifyContent: 'space-between',
                 alignItems: 'center', marginBottom: 12,
@@ -647,7 +631,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
                 </small>
               </div>
 
-              <div className="inventory-table" style={{ maxHeight: 420 }} tabIndex={0} role="region" aria-label="Dispensable batches">
+              <div className="inventory-table inventory-catalog-table" tabIndex={0} role="region" aria-label="Dispensable batches">
                 <table className="tbl" style={{ fontSize: 12.5 }}>
                   <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
                     <tr>
@@ -796,7 +780,7 @@ export default function InventoryManager({ initialTab = 'catalog' }: { initialTa
               </form>
             </div>
           </div>
-        </div>
+        </>
       )}
       </div>
 

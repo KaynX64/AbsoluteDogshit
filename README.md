@@ -311,3 +311,11 @@ The API uses HTTPS by default and enforces session, role, and consent checks. Se
 Valetudo HealthLink is licensed under the [GNU General Public License v2.0](LICENSE).
 
 [Documentation index](DOCUMENTATION.md) · [Codebase overview](CODEBASE-OVERVIEW.md) · [Historical Stage1 README](README-parts/README-01.md)
+
+### Demo inventory
+
+From `server/`, run `npm run seed:inventory -- --development-fixture` against your local development database. If several nurse accounts exist, set `INVENTORY_FIXTURE_NURSE_EMAIL` to the email of the active nurse account that should be recorded on the stock receipts.
+
+The fixture adds Demo Paracetamol (100 available tablets in two lots), Demo Cetirizine (5 available tablets), and a lot of 12 expired oral rehydration packets. Rerunning the command keeps the existing fixture lots.
+
+In **Inventory → Formulary master**, submit `demo paracetamol` with generic `paracetamol`, form `Tablet`, strength `250 mg`, and unit `pcs`. The form rejects it because Demo Paracetamol is already registered. Use **Stock-in** for deliveries that match the registered medicine and strength.
