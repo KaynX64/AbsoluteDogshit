@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 import { workflowSections } from './sections.js';
 
 // Build a formatted worksheet for each available analytics section.
-export function renderExcel({ roles, topDiagnoses, deptBreakdown, inventory, surveillance, pharmacy }) {
+export function renderExcel({ roles, topDiagnoses, deptBreakdown, inventory, surveillance, pharmacy, period, details }) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'LeoVital HealthLink - PSU Lingayen Infirmary';
   workbook.created = new Date();
@@ -21,6 +21,14 @@ export function renderExcel({ roles, topDiagnoses, deptBreakdown, inventory, sur
     bold: true,
     color: { argb: 'FFFFFFFF' },
   };
+
+  if (details) {
+    const sheet = workbook.addWorksheet('Report Details');
+    sheet.columns = [{ header: 'Health Analytics', width: 72 }];
+    sheet.getRow(1).fill = headerFill;
+    sheet.getRow(1).font = headerFont;
+    for (const line of details) sheet.addRow([line]);
+  }
 
   if (roles) {
     // Sheet 1: Headcount & Roles
@@ -86,7 +94,7 @@ export function renderExcel({ roles, topDiagnoses, deptBreakdown, inventory, sur
     );
   }
 
-  for (const { title, subtitle, columns, rows } of workflowSections({ surveillance, pharmacy })) {
+  for (const { title, subtitle, columns, rows } of workflowSections({ surveillance, pharmacy, period })) {
     const sheet = workbook.addWorksheet(title);
     sheet.columns = columns.map(/* Give the workflow sheet's label column extra width. */ (header, index) => ({ header, width: index === 0 ? 46 : 20 }));
     sheet.getRow(1).fill = headerFill;

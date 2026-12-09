@@ -1,13 +1,13 @@
 // Builds shared surveillance and pharmacy table sections for analytics exports.
 
-export function workflowSections({ surveillance, pharmacy }) {
+export function workflowSections({ surveillance, pharmacy, period }) {
   const sections = [];
   if (surveillance) {
     const { fluStats, highRiskGroups: risk } = surveillance;
     sections.push({
       title: 'Respiratory Surveillance',
       columns: ['Keyword-based encounter count', 'Encounters'],
-      rows: [
+      rows: period ? [[period, surveillance.periodCases]] : [
         ['Last 7 days', fluStats.cases_past_7_days],
         ['Previous 7 days', fluStats.cases_prev_7_days],
       ],
@@ -28,7 +28,7 @@ export function workflowSections({ surveillance, pharmacy }) {
     const medicineName = ({ name, strength, form, unit }) => [name, strength, form, unit].filter(Boolean).join(' ');
     if (pharmacy.dispensing) sections.push({
       title: 'Formulary Dispensing',
-      subtitle: `Last ${pharmacy.windowDays} days. Availability reflects current usable stock.`,
+      subtitle: `${period ?? `Last ${pharmacy.windowDays} days`}. Availability reflects current usable stock.`,
       columns: ['Medicine', 'Prescribed', 'Dispensed', 'Returned', 'Net', 'Availability'],
       rows: pharmacy.dispensing.map(/* Build a dispensing row with numeric prescribing, dispensing, and return totals. */ row => [
         medicineName(row), Number(row.quantity_prescribed), Number(row.quantity_dispensed),

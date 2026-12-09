@@ -17,6 +17,10 @@ import qualificationsRouter from '../src/routes/responderQualifications.js';
 import { JWT_SECRET } from '../src/utils/secrets.js';
 import { qualificationTables } from '../src/db/migrations/017-responder-qualifications.js';
 import { getWhitelistedTables } from '../src/routes/admin/databaseStudio/schema.js';
+import { registerAccountCredentialRoutes } from '../src/routes/admin/accountCredentials.js';
+import { registerUserDirectoryRoutes } from '../src/routes/admin/userDirectory.js';
+import { authenticateToken } from '../src/auth/middleware.js';
+import { requireRoles } from '../src/middleware/rbac.js';
 const skip = !process.env.VALETUDO_MIGRATION_TEST_PORT && 'Set VALETUDO_MIGRATION_TEST_PORT to use disposable MySQL databases';
 test('qualification lifecycle, concurrent decisions, privacy, renewal and development scenarios', { skip }, async (t) => {
     const database = 'vhl_qualification_test_' + randomUUID().replaceAll('-', '');
@@ -39,6 +43,11 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     const stored = new Map();
     const app = express();
     app.use(express.json());
+    const accountRouter = express.Router();
+    accountRouter.use(authenticateToken, requireRoles('ADMIN'));
+    registerAccountCredentialRoutes(accountRouter);
+    registerUserDirectoryRoutes(accountRouter);
+    app.use('/api/admin', accountRouter);
     app.use('/qualifications', qualificationsRouter(null, {
         async uploadToS3({ buffer, key }) { stored.set(key, buffer); }, async getBufferFromS3(key) { return stored.get(key); }, async deleteFromS3(key) { stored.delete(key); },
     }));
@@ -48,7 +57,8 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
         const [rows] = await db.query('SELECT r.code FROM USER_ROLES ur JOIN ROLES r USING (role_id) WHERE ur.user_id = ?', [userId]);
         const token = jwt.sign({ session_version: 1, jti: randomUUID(), purpose: 'HEALTHLINK_SESSION', auth_method: 'desktop_password', user_id: userId,
             roles: claimedRoles ?? rows.map(row => row.code) }, JWT_SECRET, { expiresIn: '5m' });
-        return fetch(`http://127.0.0.1:${server.address().port}/qualifications${path}`, { method,
+        const route = path.startsWith('/api/admin/') ? path : '/qualifications' + path;
+        return fetch(`http://127.0.0.1:${server.address().port}${route}`, { method,
             headers: { Authorization: 'Bearer ' + token, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
             body: body == null ? undefined : body instanceof FormData ? body : JSON.stringify(body) });
     };
@@ -163,6 +173,53 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     await enableQualificationRoster(1);
     await db.query('DELETE FROM USER_ROLES WHERE user_id=3');
     assert.equal((await resolveResponderAccess(3)).authorized, false, 'Live role loss prevents staff access');
+    const create = (actor, role, name, options = {}) => request(actor, '/api/admin/users', 'POST', {
+        first_name: 'Fixture', last_name: 'Account', email: name + '@example.invalid',
+        password: 'Synthetic test 72! credential', role_code: role,
+        license_no: ['NURSE', 'DOCTOR', 'DENTIST'].includes(role) ? 'SYNTHETIC-' + name : null, ...options,
+    });
+    const createId = async (...args) => {
+        const response = await create(...args);
+        const body = await response.json();
+        assert.equal(response.status, 201, body.error);
+        return body.userId;
+    };
+    const limitedAdmin = await createId(1, 'ADMIN', 'limited', { admin_permissions: ['USERS_MANAGE'] });
+    const responderAdmin = await createId(1, 'ADMIN', 'responder-admin', { admin_permissions: ['USERS_MANAGE', 'RESPONDERS_MANAGE'] });
+    const forbidden = await create(limitedAdmin, 'EMERGENCY_RESPONDER', 'denied-emergency');
+    assert.equal(forbidden.status, 403);
+    assert.match((await forbidden.json()).error, /RESPONDERS_MANAGE/);
+    assert.equal((await create(limitedAdmin, 'NURSE', 'denied-nurse', { is_qualified_responder: true })).status, 403);
+    assert.equal((await create(1, 'STUDENT', 'denied-student', { is_qualified_responder: true })).status, 400);
+    assert.equal((await create(1, 'DOCTOR', 'invalid-toggle', { is_qualified_responder: 'true' })).status, 400);
+    const emergencyId = await createId(1, 'EMERGENCY_RESPONDER', 'emergency', { is_qualified_responder: false });
+    const dentistId = await createId(responderAdmin, 'DENTIST', 'dentist', { is_qualified_responder: true });
+    const nurseId = await createId(limitedAdmin, 'NURSE', 'nurse', { is_qualified_responder: false });
+    const doctorId = await createId(1, 'DOCTOR', 'doctor');
+    const suspendedId = await createId(1, 'EMERGENCY_RESPONDER', 'inactive', { is_active: false });
+    assert.equal((await resolveResponderAccess(emergencyId)).tier, 'clinical');
+    assert.equal((await resolveResponderAccess(dentistId)).tier, 'clinical');
+    assert.equal((await resolveResponderAccess(suspendedId)).appointmentStatus, 'suspended');
+    const directoryResponse = await request(1, '/api/admin/users');
+    assert.equal(directoryResponse.status, 200);
+    const directory = await directoryResponse.json();
+    assert.equal(directory.find(user => user.id === emergencyId).is_qualified_responder, true);
+    assert.equal(directory.find(user => user.id === nurseId).is_qualified_responder, false);
+    // Exercise staged legacy delivery as well as the enforced roster.
+    await db.query('UPDATE RESPONDER_QUALIFICATION_SETTINGS SET enforced=0 WHERE settings_id=1');
+    const audience = await getResponderAudience();
+    for (const id of [nurseId, doctorId, suspendedId]) {
+        assert.equal((await resolveResponderAccess(id)).authorized, false);
+        assert.ok(!audience.some(user => user.userId === id));
+    }
+    assert.ok(audience.some(user => user.userId === emergencyId && user.tier === 'clinical'));
+    const [[assignment]] = await db.query(`SELECT a.source, a.assessment, p.appointment_id, p.approved_by
+        FROM RESPONDER_APPLICATIONS a JOIN RESPONDER_APPOINTMENTS p USING (application_id) WHERE a.user_id=?`, [emergencyId]);
+    assert.equal(assignment.source, 'staff_assignment');
+    assert.equal(assignment.assessment, null);
+    assert.equal(assignment.approved_by, 1);
+    await endAppointment(1, assignment.appointment_id, { status: 'revoked', reason: 'Staff assignment ended.' });
+    assert.equal((await resolveResponderAccess(emergencyId)).authorized, false);
     // Rehearse an installation that genuinely predates qualification tables.
     for (const sql of [...qualificationTables].reverse()) {
         const table=sql.match(/EXISTS (\w+)/)[1];
@@ -173,7 +230,8 @@ test('qualification lifecycle, concurrent decisions, privacy, renewal and develo
     // Leave version 016 in place to simulate upgrading an existing Stage1 database.
     const [[auditMigration]] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version = 16');
     await db.query('DELETE FROM SCHEMA_MIGRATIONS WHERE version >= 17');
-    assert.equal(await runMigrations(db), 6);
+    await db.query('ALTER TABLE USERS DROP COLUMN requires_responder_appointment');
+    assert.equal(await runMigrations(db), 10);
     const [ledger] = await db.query('SELECT * FROM SCHEMA_MIGRATIONS WHERE version >= 16 ORDER BY version');
     assert.deepEqual(ledger[0], auditMigration);
     assert.equal(ledger[1].version, 17);

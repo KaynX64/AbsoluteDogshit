@@ -32,8 +32,9 @@ import sessionSecurity from './migrations/022-session-security.js';
 import accountImportBatches from './migrations/023-account-import-batches.js';
 import accountImportReceiptCount from './migrations/024-account-import-receipt-count.js';
 import accountImportHistory from './migrations/025-account-import-history.js';
+import staffResponderAssignment from './migrations/026-staff-responder-assignment.js';
 
-const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts, sessionSecurity, accountImportBatches, accountImportReceiptCount, accountImportHistory];
+const migrations = [foundation, clinicalDocuments, responders, appointmentDayIndex, pharmacyActivityIndexes, incidentRecordsPermission, analyticsScopes, staffAnalyticsPermissions, pdfRetry, terminalPermission, replayOutcomes, responderDelivery, structuredPrescriptions, sosDelivery, responderHistory, auditChainState, responderQualifications, appointmentReminderLeadTime, mobileGoogleSignIn, reviewDemoAccounts, removeDemoAccounts, sessionSecurity, accountImportBatches, accountImportReceiptCount, accountImportHistory, staffResponderAssignment];
 const requiredTables = [
   'USERS', 'ROLES', 'USER_ROLES', 'STAFF_PROFILES', 'HEALTH_PROFILES', 'EMERGENCY_ALERTS',
   'PRESCRIPTIONS', 'PRESCRIPTION_ITEMS', 'INVENTORY_LOGS', 'MEDICAL_CLEARANCES', 'AUDIT_LOGS', 'APPOINTMENTS',

@@ -142,7 +142,7 @@ export default function ActiveAccounts({
             className={`admin-qualified-filter${userQrOnly ? ' is-selected' : ''}`}
             aria-pressed={userQrOnly}
             onClick={() => setUserQrOnly((v) => !v)}
-            title="Show only accounts with active clinic-approved responder appointments"
+            title="Show only accounts with the Qualified Responder designation"
           >
             <Icon name="emergency" size={16} tone={userQrOnly ? 'warning' : 'sub'} />
             <span>Qualified responders</span>
@@ -203,7 +203,7 @@ export default function ActiveAccounts({
                           border: '1px solid #FED7AA',
                         }}
                         title={
-                          `Qualified Responder (clinic-approved appointment)${
+                          `Qualified Responder${
                             u.qualified_responder_since ? ` · since ${u.qualified_responder_since}` : ''
                           }${u.qualified_responder_note ? ` · ${u.qualified_responder_note}` : ''}`
                         }

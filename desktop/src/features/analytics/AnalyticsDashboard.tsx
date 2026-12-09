@@ -1,9 +1,10 @@
 import { useTabMotion } from '../../shared/ui/selectionMotion';
 import { navigateTabs } from '../../shared/ui/tabKeyboard';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { API_BASE_URL } from '../../config/api';
 import Icon from '../../shared/ui/Icon';
+import Dialog from '../../shared/ui/Dialog';
 import { Overview } from './tabs/Overview';
 import { Clinical } from './tabs/Clinical';
 import { Campus } from './tabs/Campus';
@@ -12,6 +13,16 @@ import PrintReport from './PrintReport';
 import { authHeaders, restrictSnapshot, timestamp, type AnalyticsData, type AnalyticsScope } from './data';
 import { tabs, visibleTabs, hasReportData, type TabId } from './tabs';
 import './dashboard.css';
+
+const reportDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', dateStyle: 'short' });
+const reportCategories = [
+  { id: 'operations', label: 'Clinic Operations', available: (data: AnalyticsData) => data.operations },
+  { id: 'clinical', label: 'Clinical Activity', available: (data: AnalyticsData) => data.clinical?.topDiagnoses },
+  { id: 'campus', label: 'Campus Health', available: (data: AnalyticsData) => data.clinical?.surveillance },
+  { id: 'pharmacy', label: 'Pharmacy', available: (data: AnalyticsData) => data.pharmacy },
+  { id: 'headcount', label: 'Campus Headcount', available: (data: AnalyticsData) => data.headcount },
+];
+type ReportPeriod = 'range' | 'default' | 'day' | 'month' | 'year';
 
 export default function AnalyticsDashboard() {
   const id = useId();
@@ -22,11 +33,14 @@ export default function AnalyticsDashboard() {
   const [error, setError] = useState('');
   const [exportStatus, setExportStatus] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('range');
+  const [dateRange, setDateRange] = useState({ start: '', end: '' });
+  const [reportCategory, setReportCategory] = useState('all');
   const [printData, setPrintData] = useState<AnalyticsData | null>(null);
   const latestSnapshot = useRef<AnalyticsData | null>(null);
   const summaryRequest = useRef<AbortController | null>(null);
   const exportRequest = useRef<AbortController | null>(null);
-  const exportMenu = useRef<HTMLDetailsElement>(null);
   const jumpTarget = useRef<string | null>(null);
   const dashboard = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -35,6 +49,9 @@ export default function AnalyticsDashboard() {
   const activeTab = availableTabs.some(item => item.id === tab) ? tab : 'overview';
   useTabMotion(activeTab, tabs.map(item => item.id), item => `${id}-panel-${item}`, tab === activeTab);
   const canReport = data?.scopes.includes('ANALYTICS_EXPORT') && hasReportData(data);
+  const availableCategories = data ? reportCategories.filter(category => category.available(data)) : [];
+  const canExportCategory = reportCategory === 'all' || availableCategories.some(category => category.id === reportCategory);
+  const rangeOutOfOrder = reportPeriod === 'range' && Boolean(dateRange.start && dateRange.end && dateRange.start > dateRange.end);
 
   const clearAccess = useCallback(() => {
     const focused = document.activeElement;
@@ -47,6 +64,7 @@ export default function AnalyticsDashboard() {
     setFetchedAt(null);
     setLoading(false);
     setExporting(false);
+    setExportOpen(false);
     setExportStatus('');
     setTab('overview');
     setError('Your account cannot access analytics. Check your session or ask an administrator.');
@@ -103,7 +121,8 @@ export default function AnalyticsDashboard() {
     }
     focusedBeforeRefresh.current = null;
     if (data && activeTab !== tab) setTab('overview');
-  }, [activeTab, data, id, tab]);
+    if (!canReport) setExportOpen(false);
+  }, [activeTab, canReport, data, id, tab]);
 
   useEffect(() => {
     if (jumpTarget.current) {
@@ -112,22 +131,42 @@ export default function AnalyticsDashboard() {
     }
   }, [tab]);
 
-  async function download(format: 'excel' | 'pdf' | 'print') {
-    if (exportRequest.current || !data || !canReport) return;
-    const menu = exportMenu.current;
-    if (menu) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
+  function submitExport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canExportCategory || rangeOutOfOrder) return;
+    const form = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    const format = form.get('format') === 'pdf' ? 'pdf' : 'excel';
+    const filters = new URLSearchParams({ category: reportCategory });
+    if (reportPeriod === 'range') {
+      filters.set('period', `${dateRange.start}..${dateRange.end}`);
+    } else if (reportPeriod !== 'default') {
+      const period = String(form.get('period'));
+      filters.set('period', reportPeriod === 'year' ? String(Number(period)) : period);
     }
+    setExportOpen(false);
+    void download(format, filters);
+  }
+
+  async function download(format: 'excel' | 'pdf' | 'print', filters?: URLSearchParams) {
+    if (exportRequest.current || !data || !canReport) return;
     const request = new AbortController();
     exportRequest.current = request;
     setExporting(true);
     setExportStatus('Preparing report…');
     try {
-      const path = format === 'print' ? 'report-access' : `export/${format}`;
+      const path = format === 'print' ? 'report-access' : `export/${format}?${filters}`;
       const response = await fetch(`${API_BASE_URL}/api/analytics/${path}`, { headers: authHeaders(), signal: request.signal });
       if (request.signal.aborted) return;
       if (response.status === 401 || response.status === 403) {
+        if (response.status === 403 && format !== 'print') {
+          const failure = await response.json().catch(() => null);
+          if (request.signal.aborted) return;
+          if (failure?.code === 'ANALYTICS_CATEGORY_DENIED') {
+            setExportStatus('Your access to that report category has changed.');
+            void refresh();
+            return;
+          }
+        }
         clearAccess();
         void refresh();
         return;
@@ -156,7 +195,9 @@ export default function AnalyticsDashboard() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `HealthLink-Analytics.${format === 'excel' ? 'xlsx' : 'pdf'}`;
+      const period = filters?.get('period')?.replace('..', '-to-');
+      const suffix = [filters?.get('category'), period].filter(Boolean).join('-');
+      link.download = `HealthLink-Analytics-${suffix}.${format === 'excel' ? 'xlsx' : 'pdf'}`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -175,21 +216,72 @@ export default function AnalyticsDashboard() {
       <div><h1 ref={title} tabIndex={-1}>Health analytics</h1><p>Clinic activity, campus health, and pharmacy stock</p></div>
       <div className="an-controls">
         <button type="button" aria-disabled={loading} onClick={() => { if (!loading) void refresh(); }}><Icon name="refresh" size={17} /> Refresh</button>
-        {canReport && <details ref={exportMenu} className="an-export" onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-        }} onKeyDown={event => {
-          if (event.key === 'Escape') {
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector('summary')?.focus();
-          }
-        }}>
-          <summary><Icon name="download" size={17} /> Export</summary>
-          <div><button type="button" disabled={exporting} onClick={() => void download('excel')}>Download Excel</button>
-            <button type="button" disabled={exporting} onClick={() => void download('pdf')}>Download PDF</button></div>
-        </details>}
+        {canReport && <button type="button" aria-haspopup="dialog" aria-disabled={exporting} onClick={() => {
+          if (exporting) return;
+          setReportCategory('all');
+          setReportPeriod('range');
+          setDateRange({ start: '', end: '' });
+          setExportOpen(true);
+        }}><Icon name="download" size={17} /> Export</button>}
         {canReport && <button type="button" disabled={exporting} onClick={() => void download('print')}><Icon name="print" size={17} /> Print dashboard</button>}
       </div>
     </header>
+    {canReport && exportOpen && <Dialog label="Export health analytics" size="compact" className="an-export-dialog"
+      onDismiss={() => setExportOpen(false)}>
+      <form className="modal-card" onSubmit={submitExport}>
+        <header className="dialog-header"><h2>Export health analytics</h2></header>
+        <div className="dialog-body">
+          <label>Category
+            <select data-dialog-initial value={reportCategory} onChange={event => setReportCategory(event.target.value)}>
+              <option value="all">All categories</option>
+              {!canExportCategory && <option value={reportCategory} disabled>Category no longer available</option>}
+              {availableCategories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label>Report period
+            <select value={reportPeriod} onChange={event => setReportPeriod(event.target.value as ReportPeriod)}>
+              <option value="range">Custom date range</option>
+              <option value="default">Default reporting periods</option>
+              <option value="day">By day</option>
+              <option value="month">By month</option>
+              <option value="year">By year</option>
+            </select>
+          </label>
+          {reportPeriod === 'range' && <>
+            <div className="an-date-range">
+              <label>Start date
+                <input type="date" name="startDate" min="1000-01-01" max="9998-12-31" value={dateRange.start}
+                  onChange={event => setDateRange(range => ({ ...range, start: event.target.value }))} required />
+              </label>
+              <label>End date
+                <input type="date" name="endDate" min={dateRange.start || '1000-01-01'} max="9998-12-31" value={dateRange.end}
+                  onChange={event => setDateRange(range => ({ ...range, end: event.target.value }))}
+                  aria-invalid={rangeOutOfOrder || undefined} aria-describedby={`${id}-range-hint`} required />
+              </label>
+            </div>
+            <p id={`${id}-range-hint`} className={rangeOutOfOrder ? 'dialog-error' : undefined} aria-live="polite">
+              {rangeOutOfOrder ? 'End date must be on or after the start date.' : 'Both dates are included.'}
+            </p>
+          </>}
+          {reportPeriod === 'day' && <label>Day
+            <input type="date" name="period" min="1000-01-01" max="9998-12-31" defaultValue={reportDate.format()} required />
+          </label>}
+          {reportPeriod === 'month' && <label>Month
+            <input type="month" name="period" min="1000-01" max="9998-12" defaultValue={reportDate.format().slice(0, 7)} required />
+          </label>}
+          {reportPeriod === 'year' && <label>Year
+            <input type="number" name="period" min="1000" max="9998" defaultValue={reportDate.format().slice(0, 4)} required />
+          </label>}
+          {reportPeriod !== 'default' && ['all', 'campus', 'headcount', 'pharmacy'].includes(reportCategory) &&
+            <p>Headcount, health-risk profiles, and stock figures use current data when included.</p>}
+        </div>
+        <footer className="dialog-footer">
+          <button type="button" onClick={() => setExportOpen(false)}>Cancel</button>
+          <button type="submit" name="format" value="excel" disabled={!canExportCategory || rangeOutOfOrder}>Download Excel</button>
+          <button type="submit" name="format" value="pdf" disabled={!canExportCategory || rangeOutOfOrder}>Download PDF</button>
+        </footer>
+      </form>
+    </Dialog>}
     <div className="an-freshness" role="status">
       {fetchedAt && <>Fetched <time dateTime={fetchedAt.toISOString()}>{timestamp(fetchedAt)}</time></>}
       {loading && (fetchedAt ? ' · Refreshing…' : 'Loading analytics…')}

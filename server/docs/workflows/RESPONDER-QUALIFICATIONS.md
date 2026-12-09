@@ -6,9 +6,15 @@ HealthLink records university approval for defined campus response duties. **Qua
 
 - Applicants can apply themselves or accept a nomination, provide evidence, submit corrections, withdraw, and request renewal. Nominations require the applicant's acceptance and agreement to responsibilities before submission.
 - Designated, active **nurses or doctors** review applications and record assessments. Administrators assign these reviewers independently of SOS appointments. Reviewers cannot assess or approve themselves.
-- Administrators with **RESPONDERS_MANAGE** (including Super Admins) inspect all qualification records, nominate accounts, designate reviewers, suspend/revoke appointments and enable the reviewed roster. Administrator authority alone cannot approve an application.
+- Administrators with **RESPONDERS_MANAGE** (including Super Admins) inspect all qualification records, nominate accounts, designate reviewers, suspend or revoke appointments, and enable the reviewed roster. Only designated clinic reviewers approve applications and renewals.
 - An active **community** appointment permits reduced incident details, navigation and acknowledgment. An active **staff** appointment plus a live NURSE, DOCTOR, DENTIST or EMERGENCY_RESPONDER role permits medical incident details, dispatch, closure, history and reports. ADMIN alone grants neither level after cutover. Existing incident archive grants still apply to administrator accounts.
 - Duty mode is separate from qualification. Qualification does not alter On duty, Quiet or Off duty behavior.
+
+## New staff accounts
+
+Super Admins and Limited Admins with both **USERS_MANAGE** and **RESPONDERS_MANAGE** can assign an initial 12-month staff appointment during account creation. **Emergency Responder** receives it automatically. For **Doctor**, **Dentist** and **Nurse**, the **Qualified Responder** switch starts off. Clinic staff created with the switch off have no role-based SOS access during the staged rollout. Existing accounts retain their rollout eligibility.
+
+Account creation records the assignment and its administrator in the qualification history. An appointment created with a suspended account starts suspended. Active staff appointments authorize SOS access while the account and required role are active. Use the qualification workspace for suspension, revocation and renewal.
 
 ## Workflow
 
@@ -17,7 +23,7 @@ HealthLink records university approval for defined campus response duties. **Qua
 3. Submitted applications are read-only for reviewers until **Start review** changes them to **Under review**. Only then can a reviewer attach assessment evidence, record an assessment, request information/training, reject or approve. Starting review records the reviewer and notifies the applicant; it does not save assessment fields or reserve the application exclusively. Requests for information or training and rejections require a written reason. Requests reopen applicant editing, and every resubmission requires a fresh **Start review** step.
 4. Approval requires verified identity and affiliation, completed campus orientation, a passed assessment, every competency checked, and an assessor, date, method and assessment notes. Reviewers may add a separate approval rationale. The competencies cover scene safety, escalation, first aid, BLS, privacy/boundaries and app use. Clinical staff duties additionally require professional credential verification.
 5. Approval creates a 12-month appointment, shortened by any credential explicitly required for the decision. Assessment dates follow Asia/Manila; credential expiry dates are exclusive midnight boundaries in that timezone. Renewals stay separate until approved, preserving the current appointment. A successful renewal replaces the previous appointment and retains its history.
-6. Suspension, revocation, account inactivity, loss of a required staff role or expiry ends operational access. Restoration requires a new clinic approval. Decisions and evidence history remain available. Durable in-app notices cover decisions and renewal reminders at 30 and 7 days; connected devices receive refresh events. Missed reminder windows deliver the applicable remaining-window notice on the next worker run.
+6. Suspension, revocation, account inactivity, loss of a required staff role or expiry ends operational access. Restoration requires a new clinic approval. Decisions and evidence history remain available. Durable in-app notices cover decisions and renewal reminders at 30 and 7 days. Connected devices receive refresh events. Missed reminder windows deliver the applicable remaining-window notice on the next worker run.
 
 Application states: draft, submitted, under_review, needs_information, training_required, approved, rejected, withdrawn. Appointment states: active, suspended, expired, revoked. Changes require the current application revision; conflicting decisions return 409. The server serializes qualification mutations, including reviewer removal and cutover, in a transaction.
 
@@ -30,6 +36,8 @@ See the [qualification API contract](RESPONDER-QUALIFICATION-API.md) for endpoin
 ## Deployment and synthetic scenarios
 
 Migration **017** adds seven qualification tables and imports existing flags/staff as draft candidates. It fabricates no approvals. Existing installations begin with enforcement disabled, explicitly preserving legacy delivery during roster preparation. Designate clinic reviewers, complete the operational roster and deploy the updated clients before an authorized administrator selects **Enable reviewed roster**. There is no UI/API switch back to legacy access.
+
+Run migration **026** before using staff responder assignment at account creation. It adds the assignment source and preserves staged legacy access for existing accounts.
 
 Run `npm run seed:development` after the base schema to install synthetic scenarios in an isolated development database. [Local fixture setup](../../../README.md#synthetic-clinic-data)
 

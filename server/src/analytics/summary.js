@@ -43,7 +43,10 @@ async function operationsSummary(database = pool) {
 }
 
 // Count recent respiratory encounters and load the high-risk profile totals.
-export async function loadSurveillance() {
+export async function loadSurveillance({ periodCases } = {}) {
+  if (periodCases !== undefined) {
+    return { ...surveillanceSummary(null, await getRiskCounts()), periodCases };
+  }
   const [fluEmrs] = await pool.query(
     `SELECT diagnosis, encounter_date FROM EMR_RECORDS
    WHERE encounter_date >= DATE_SUB(NOW(), INTERVAL 14 DAY) AND encounter_date <= NOW() AND deleted_at IS NULL`

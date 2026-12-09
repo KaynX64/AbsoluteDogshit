@@ -77,6 +77,20 @@ export async function verifyResponderActions(run, wait) {
 
   await run("smoke.responderAlert.status = 'triggered'; smoke.role('NURSE')");
   await wait("document.querySelector('#nc-sos')?.textContent.includes('Fixture Responder SOS')");
+  await run("smoke.click('Analytics', '.sb-item')");
+  await wait(`(() => {
+    const dashboard = document.querySelector('main.an-dashboard');
+    return dashboard?.previousElementSibling?.getAttribute('role') === 'alert' &&
+      !dashboard.getAnimations().length;
+  })()`);
+  const alertGap = await run(`(() => {
+    const dashboard = document.querySelector('main.an-dashboard');
+    return dashboard.querySelector('.an-header').getBoundingClientRect().top -
+      dashboard.previousElementSibling.getBoundingClientRect().bottom;
+  })()`);
+  assert.ok(alertGap >= 15.5, `Analytics header needs space below the SOS alert (gap: ${alertGap}px)`);
+  await click('.app-content [role=alert]', 'Open triage board');
+  await wait("document.querySelector('#nc-sos')?.textContent.includes('Fixture Responder SOS')");
   const incidentButtons = await buttons('#nc-sos');
   assert.equal(incidentButtons.some(text => /Dispatch|Resolve|False alarm/.test(text)), false);
   assert.equal(incidentButtons.some(text => text.includes('Acknowledge')), true);

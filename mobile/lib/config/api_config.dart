@@ -12,7 +12,7 @@ class ApiConfig {
   static String _resolveBaseUrl() {
     const configuredUrl = String.fromEnvironment('API_BASE_URL');
     if (configuredUrl.isEmpty) {
-      return 'https://192.168.18.8:5000';
+      return 'https://10.38.239.1:5000';
     }
 
     final uri = Uri.tryParse(configuredUrl.trim());
