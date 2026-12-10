@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com blob:;
+    style-src 'unsafe-inline' https://fonts.googleapis.com;
+    font-src https://fonts.gstatic.com;
+    img-src https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com data:;
+    connect-src https://*.googleapis.com https://*.gstatic.com https://*.google.com data: blob:;
+    worker-src blob:;
+  ">
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    .pin {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 2px solid white;
+      border-radius: 50%;
+      background: #196bb6;
+      color: white;
+      box-shadow: 0 1px 4px #0005;
+      font: 700 13px/1 sans-serif;
+      cursor: pointer;
+    }
+    .pin.sos { background: #b63135; }
+    .pin.stale { background: #596671; }
+    .pin[aria-pressed="true"] { outline: 3px solid #172e3c; z-index: 1; }
+    .pin.is-previewed { box-shadow: 0 0 0 4px #172e3c48; z-index: 2; }
+    .pin:focus-visible { outline: 3px solid #122b9d; z-index: 3; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    function initialize(event) {
+      if (event.source !== window.parent || !event.ports[0]) return;
+      window.removeEventListener('message', initialize);
+      const port = event.ports[0];
+      const send = (type, id, details) => port.postMessage({ type, id, ...details });
+      const toLatLng = ([lat, lng]) => ({ lat, lng });
+      const { apiKey, center, zoom } = event.data;
+      window.gm_authFailure = () => send('failed');
+      window.initializeGoogleResponseMap = () => {
+        const maps = google.maps;
+        const map = new maps.Map(document.getElementById('map'), {
+          center: toLatLng(center), zoom, minZoom: 13, maxZoom: 20,
+          mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+          clickableIcons: false, gestureHandling: 'greedy',
+        });
+        const pins = new Map();
+        let previewId = null;
+        let previewFrame;
+
+        function previewPin(id) {
+          if (previewId === id) return;
+          pins.get(previewId)?.button.classList.remove('is-previewed');
+          cancelAnimationFrame(previewFrame);
+          previewId = id;
+          if (id === null) return;
+          pins.get(id)?.button.classList.add('is-previewed');
+
+          let lastBounds;
+          function reportBounds() {
+            // Report geometry only. The console owns the preview and its content.
+            const rect = pins.get(id)?.button.getBoundingClientRect();
+            const bounds = rect?.width
+              ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+              : null;
+            const nextBounds = JSON.stringify(bounds);
+            if (nextBounds !== lastBounds) {
+              send('preview-anchor', id, { bounds });
+              lastBounds = nextBounds;
+            }
+            previewFrame = requestAnimationFrame(reportBounds);
+          }
+          reportBounds();
+        }
+
+        document.addEventListener('keydown', event => {
+          if (event.key === 'Escape') send('dismiss-preview');
+        });
+
+        const accuracyCircle = new maps.Circle({
+          clickable: false, strokeColor: '#196bb6', fillColor: '#196bb6',
+          fillOpacity: 0.12, strokeWeight: 1,
+        });
+
+        class ResponsePin extends maps.OverlayView {
+          constructor({ id, kind }) {
+            super();
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pin ' + kind;
+            button.textContent = kind === 'sos' ? '!' : '●';
+            button.setAttribute('aria-label', kind === 'sos' ? 'SOS location' : 'Responder location');
+            button.addEventListener('click', () => send('select', id));
+            button.addEventListener('pointerenter', () => send('preview', id, { input: 'pointer', visible: true }));
+            button.addEventListener('pointerleave', () => send('preview', id, { input: 'pointer', visible: false }));
+            button.addEventListener('focus', () => {
+              if (button.matches(':focus-visible')) send('preview', id, { input: 'focus', visible: true });
+            });
+            button.addEventListener('blur', () => send('preview', id, { input: 'focus', visible: false }));
+            maps.OverlayView.preventMapHitsAndGesturesFrom(button);
+            this.button = button;
+          }
+
+          update(point) {
+            this.position = new maps.LatLng(...point.position);
+            this.button.classList.toggle('stale', Boolean(point.stale));
+            this.button.setAttribute('aria-pressed', String(point.selected));
+            if (this.button.isConnected) this.draw();
+          }
+
+          onAdd() { this.getPanes().overlayMouseTarget.append(this.button); }
+          onRemove() { this.button.remove(); }
+          draw() {
+            const pixel = this.getProjection()?.fromLatLngToDivPixel(this.position);
+            if (!pixel) return;
+            this.button.style.left = pixel.x + 'px';
+            this.button.style.top = pixel.y + 'px';
+          }
+        }
+
+        port.onmessage = ({ data }) => {
+          if (data.type === 'preview') previewPin(data.id);
+          if (data.type === 'camera') {
+            const { bounds, position, zoom } = data.camera;
+            if (bounds) {
+              const area = new maps.LatLngBounds();
+              for (const point of bounds) area.extend(toLatLng(point));
+              map.fitBounds(area, 44);
+            } else {
+              map.moveCamera({ center: toLatLng(position), zoom: zoom ?? Math.max(17, map.getZoom()) });
+            }
+          }
+          if (data.type === 'pins') {
+            const visible = new Set();
+            for (const point of data.pins) {
+              visible.add(point.id);
+              let pin = pins.get(point.id);
+              if (!pin) {
+                pin = new ResponsePin(point);
+                pins.set(point.id, pin);
+              }
+              pin.update(point);
+              if (!pin.getMap()) pin.setMap(map);
+            }
+            for (const [id, pin] of pins) {
+              if (visible.has(id)) continue;
+              pin.setMap(null);
+              pins.delete(id);
+            }
+            const focus = data.pins.find(point => point.accuracy != null);
+            if (focus) accuracyCircle.setOptions({ center: toLatLng(focus.position), radius: focus.accuracy });
+            accuracyCircle.setMap(focus ? map : null);
+          }
+        };
+        maps.event.addListenerOnce(map, 'tilesloaded', () => send('ready'));
+      };
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://maps.googleapis.com/maps/api/js?' + new URLSearchParams({
+        key: apiKey, v: 'quarterly', loading: 'async', callback: 'initializeGoogleResponseMap',
+      });
+      script.addEventListener('error', () => send('failed'));
+      document.head.append(script);
+    }
+    window.addEventListener('message', initialize);
+  </script>
+</body>
+</html>

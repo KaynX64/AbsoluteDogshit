@@ -147,9 +147,21 @@ Feature controllers and their views live in `src/features/`. See the [code-slice
 
 ## SOS responder permissions
 
+Nurse, Doctor, Dentist, Dispatch, Alert history and Incident reports share the **Active SOS** panel. It shows unacknowledged alerts first and groups each person's contact and authorized medical details, status, and reported time in Philippine time (PHT). Nurse inventory and analytics show a compact alert with a shortcut to the Triage board.
+
 Non-clinical Qualified Responders can acknowledge an incident, view its limited details and open the map. Acknowledgment keeps the incident active. Dispatch, Resolve, False alarm and official incident reporting require authorized response staff; the Qualified Responder flag never removes existing staff permissions. Access is checked live by the API and shared across the desktop SOS controls. Deploy the server restrictions before updated clients; older clients receive a permission error for forbidden actions.
 
-Open **Emergency Response Map** from the sidebar after signing in with a current staff responder appointment. Choose **Open map** on an SOS alert to go directly to its pin inside the console. Leaflet draws the bundled PSU Lingayen basemap locally. Select a responder in the list to center the map and see when the last fix arrived and its GPS accuracy. [Emergency Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
+Open **Emergency Response Map** from the sidebar after signing in with a current staff responder appointment. Choose **Open map** on an SOS alert or select its red pin to focus on that incident and its blue responder pins. **Fit response** brings the current group into view. Select a responder in the list to center on their pin and see the latest fix time and GPS accuracy. **Campus view** returns to the overview. [Emergency Response Map workflow](../server/docs/workflows/LIVE-RESPONSE-MAP.md)
+
+Hover over or use the keyboard to focus an active SOS pin or its sidebar row. The preview shows the patient’s name and student number when available, then blood type and allergies, reported coordinates and location, and response status. **Patient details · Unavailable from server** means the map response omitted the patient summary. Check that the API process is running the version that includes the patient summary in the live map feed.
+
+Hover or use keyboard focus on a pin or sidebar row to preview its details. SOS previews show status, the reported location when available, and the number of responders sharing. Responder previews show the assigned SOS, GPS accuracy, and last update. **Delayed** marks a stale fix. The preview appears by the row when the matching pin is outside the map view. Press **Escape** to close it.
+
+To enable Google Maps, add `VITE_GOOGLE_MAPS_API_KEY=<key>` to the ignored `desktop/.env.local`. Use a Google Cloud project with billing and the Maps JavaScript API enabled. Restart `npm run dev` after changing the key, or rerun `npm run dist` for an installer. The key is included in the renderer build. Packaged Electron windows load from `file://`, which can omit the HTTP referrer that website-restricted keys require. [Google Maps API key guidance](https://developers.google.com/maps/api-security-best-practices)
+
+The console uses the bundled PSU Lingayen map when the key is absent or Google Maps cannot load. Live SOS and responder updates still depend on the HealthLink API.
+
+After its first open, the map stays loaded in the signed-in desktop window while you use other screens. The console clears the live pins and pauses location requests while the map is hidden. Returning fetches fresh positions on the existing map. Signing out or losing map access releases the map.
 
 In the development dispatch console, **Trigger live SOS** creates an alert through the configured API, displays the accepted alert ID, and refreshes the active list. Use an isolated test API with synthetic accounts. The dispatch worker sends notifications to other eligible responders, so use a second responder account to verify delivery. **Test OS tray banner** checks local sound and tray notifications.
 

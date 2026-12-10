@@ -346,15 +346,6 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   STAGE 5 — RESPONSIVE EMERGENCY ALERT GRID
-   ═══════════════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
-  .ea-grid { grid-template-columns: 1fr; }
-  .ea-actions { justify-content: stretch; }
-  .ea-action { flex: 1; }
-}
-
-/* ═══════════════════════════════════════════════════════════════════
    STAGE 5 — RESPONSIVE TOOLBARS
    ═══════════════════════════════════════════════════════════════════ */
 @media (max-width: 768px) {

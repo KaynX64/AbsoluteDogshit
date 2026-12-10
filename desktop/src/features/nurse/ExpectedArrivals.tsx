@@ -1,6 +1,7 @@
 import { T, softBadge } from '../../theme';
 import Icon from '../../shared/ui/Icon';
-import { NURSE_CSS, ConsoleHeader, SkeletonRows, EmptyState, dayLabel, isOverdue, allergyIsReal, card, microLabel, mono, iconChip } from './nursePresentation';
+import { NURSE_CSS, ConsoleHeader, SkeletonRows, EmptyState, dayLabel, isOverdue, card, microLabel, mono, iconChip } from './nursePresentation';
+import { allergyIsReal } from '../../shared/formatters';
 import type { ExpectedItem } from './nurseTypes';
 import type { ReactNode } from 'react';
 

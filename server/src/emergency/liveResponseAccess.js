@@ -5,5 +5,6 @@ export function canViewLiveResponseMap(user, access) {
 
 export function canShareLiveResponseLocation(user, access) {
   return ['mobile_google', 'mobile_password'].includes(user.auth_method) &&
-    access.tier === 'community' && access.appointmentLevel === 'community';
+    ((access.tier === 'community' && access.appointmentLevel === 'community') ||
+      (access.tier === 'clinical' && access.appointmentLevel === 'staff'));
 }

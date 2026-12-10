@@ -89,6 +89,7 @@ function AppShell() {
   const [nurseViewMode, setNurseViewMode] = useState<'triage' | 'expected' | 'inventory' | 'analytics'>('triage');
   const [responseViews, setResponseViews] = useState<Record<string, string>>({});
   const [responseMapTarget, setResponseMapTarget] = useState<ResponseMapTarget | null>(null);
+  const [hasOpenedResponseMap, setHasOpenedResponseMap] = useState(false);
 
   function destinationFor(role: string) {
     if (responseViews[role]) return responseViews[role];
@@ -99,10 +100,12 @@ function AppShell() {
 
   const destination = destinationFor(activeRoleView);
   const showResponseWorkspace = responseDestinations.includes(destination);
+  const showResponseMap = destination === 'liveResponseMap';
   const { workspace, requestWorkspace } = useWorkspaceMotion(
     activeRoleView, destination, consoleNavigation(activeRoleView).map(item => item.key),
   );
   function navigateTo(destination: string, mapTarget: ResponseMapTarget | null = null) {
+    if (destination === 'liveResponseMap') setHasOpenedResponseMap(true);
     setResponseMapTarget(mapTarget);
     requestWorkspace(activeRoleView, destination);
     if (responseDestinations.includes(destination)) {
@@ -143,6 +146,7 @@ function AppShell() {
     setPassword('');
     setResponseViews({});
     setResponseMapTarget(null);
+    setHasOpenedResponseMap(false);
     setEmail('');
     setActiveRoleView('');
     setUser(null);
@@ -500,9 +504,9 @@ const handleChangePassword = async (e: React.FormEvent) => {
           </div>
           {destination === 'qualifications' && <QualificationWorkspace key={user.user_id} />}
           {(destination === 'alertHistory' || destination === 'reports') && <ResponderRecords key={destination} history={destination === 'alertHistory'} />}
-          {destination === 'liveResponseMap' && (
-            <React.Suspense fallback={<p role="status">Loading {EMERGENCY_RESPONSE_MAP_LABEL}…</p>}>
-              <LiveResponseMap target={responseMapTarget} />
+          {hasOpenedResponseMap && (
+            <React.Suspense fallback={showResponseMap ? <p role="status">Loading {EMERGENCY_RESPONSE_MAP_LABEL}…</p> : null}>
+              <LiveResponseMap active={showResponseMap} target={responseMapTarget} />
             </React.Suspense>
           )}
         </main>

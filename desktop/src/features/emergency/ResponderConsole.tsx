@@ -1,20 +1,19 @@
 import { useActionFeedback } from '../../shared/ui/feedback';
 import { useEffect, useRef, useState } from 'react';
 import { subscribeToDesktopEvents, useDesktopSocket } from '../../platform/realtime/desktopRealtime';
-import { T, btnPrimary, btnGhost } from '../../theme';
+import { T, btnGhost } from '../../theme';
 import { API_BASE_URL } from '../../config/api';
 import { CLIENT_INSTANCE_ID } from '../../platform/realtime/clientInstance';
 import Icon from '../../shared/ui/Icon';
-import { formatReportedTime } from './reportedTime';
+import SosBand from './SosBand';
+import { activeSosAlert, type SosAlert, type SosStatusUpdate } from './sosAlert';
 import { useResponderAccess } from './ResponderAccess';
-import { responseMapPosition, useOpenResponseMap } from './responseMapNavigation';
 
 export default function ResponderConsole() {
   const { notify, notice } = useActionFeedback();
-  const [activeAlerts, setActiveAlerts] = useState<any[]>([]);
+  const [activeAlerts, setActiveAlerts] = useState<SosAlert[]>([]);
   const [loading, setLoading] = useState(false);
   const { tier, refreshAccess, canUpdateStatus } = useResponderAccess();
-  const openMap = useOpenResponseMap();
   const [updating, setUpdating] = useState<Set<number>>(new Set());
   const inFlight = useRef(new Set<number>());
   const [sendingTestSos, setSendingTestSos] = useState(false);
@@ -80,7 +79,7 @@ export default function ResponderConsole() {
       }
       if (!res.ok) return;
       const data = await res.json();
-      if (!request.signal.aborted && Array.isArray(data)) setActiveAlerts(data);
+      if (!request.signal.aborted && Array.isArray(data)) setActiveAlerts(data.map(activeSosAlert));
     } catch (err) {
       if (!request.signal.aborted) console.error('Failed to fetch alerts:', err);
     } finally {
@@ -112,10 +111,10 @@ export default function ResponderConsole() {
       on('emergency:status_change', (data: { alertId: number; status: string }) => {
         setActiveAlerts((prev) => {
           if (data.status === 'resolved' || data.status === 'false_alarm') {
-            return prev.filter((a) => Number(a.alert_id) !== Number(data.alertId));
+            return prev.filter((a) => Number(a.alertId) !== Number(data.alertId));
           }
           return prev.map((a) =>
-            Number(a.alert_id) === Number(data.alertId) ? { ...a, status: data.status } : a
+            Number(a.alertId) === Number(data.alertId) ? { ...a, status: data.status } : a
           );
         });
         fetchAlerts(true);
@@ -135,7 +134,7 @@ export default function ResponderConsole() {
     };
   }, [socket, tier]);
 
-  const updateStatus = async (alertId: number, status: string) => {
+  const updateStatus = async (alertId: number, status: SosStatusUpdate) => {
     if (!canUpdateStatus(status) || inFlight.current.has(alertId)) return;
     inFlight.current.add(alertId);
     setUpdating(new Set(inFlight.current));
@@ -208,20 +207,6 @@ export default function ResponderConsole() {
       setSendingTestSos(false);
     }
   };
-
-  /* ── Status pill helper ─────────────────────────────────── */
-  const statusStyle = (s: string) => {
-    switch (s) {
-      case 'triggered':    return { bg: T.dangerSoft,  color: T.danger,  label: 'TRIGGERED' };
-      case 'acknowledged': return { bg: T.warningSoft, color: T.warning, label: 'ACKNOWLEDGED' };
-      case 'dispatched':   return { bg: T.infoSoft,    color: T.info,    label: 'DISPATCHED' };
-      default:             return { bg: T.sage100,     color: T.textSub, label: s.toUpperCase() };
-    }
-  };
-
-  /* ═══════════════════════════════════════════════════════════════ */
-  /* RENDER                                                          */
-  /* ═══════════════════════════════════════════════════════════════ */
 
   return (
     <div style={{ width: '100%' }}>
@@ -353,202 +338,11 @@ export default function ResponderConsole() {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {activeAlerts.map((a) => {
-            const s = statusStyle(a.status);
-            const position = responseMapPosition(a.latitude, a.longitude);
-            const allergyIsWarning = a.allergies && a.allergies !== 'None' && a.allergies !== 'None listed';
-
-            return (
-              <div
-                key={a.alert_id}
-                style={{
-                  background: T.surface,
-                  border: `1.5px solid ${T.dangerBorder}`,
-                  borderRadius: T.radius.xl,
-                  padding: '22px 24px',
-                  boxShadow: T.shadow.sm,
-                }}
-              >
-                {/* Header row */}
-                <div style={{
-                  display: 'flex', justifyContent: 'space-between',
-                  alignItems: 'flex-start', gap: 14, marginBottom: 18,
-                  flexWrap: 'wrap',
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 260 }}>
-                    <div style={{
-                      width: 44, height: 44, borderRadius: T.radius.md,
-                      background: T.dangerSoft, color: T.danger,
-                      display: 'grid', placeItems: 'center', fontSize: 22,
-                      flexShrink: 0,
-                    }}>
-                      <Icon name="emergency" size={14} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 17, fontWeight: 800, color: T.text }}>
-                        {a.first_name} {a.last_name}
-                      </div>
-                      <div style={{ fontSize: 12, color: T.textSub, marginTop: 3, fontFamily: T.mono }}>
-                        {a.studentNo || a.identifier_no || 'Verified user'}
-                        {a.phone && <span style={{ marginLeft: 8, color: T.textMuted }}>· {a.phone}</span>}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span style={{
-                    padding: '5px 14px', borderRadius: T.radius.pill,
-                    background: s.bg, color: s.color,
-                    fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6,
-                  }}>
-                    {s.label}
-                  </span>
-                </div>
-
-                {/* Medical grid */}
-                <div style={{
-                  display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: 12, marginBottom: 16,
-                  padding: '14px 18px',
-                  background: T.sage50,
-                  borderRadius: T.radius.lg,
-                  border: `1px solid ${T.borderSoft}`,
-                }}>
-                  <div>
-                    <div style={{
-                      fontSize: 10, fontWeight: 800, letterSpacing: 1.2,
-                      color: T.textMuted, textTransform: 'uppercase', marginBottom: 4,
-                    }}>
-                      Blood type
-                    </div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: T.text }}>
-                      {tier === 'clinical' && a.medicalDetailsRedacted === false ? (a.blood_type || 'Unknown') : 'Restricted'}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{
-                      fontSize: 10, fontWeight: 800, letterSpacing: 1.2,
-                      color: T.textMuted, textTransform: 'uppercase', marginBottom: 4,
-                    }}>
-                      Known allergy
-                    </div>
-                    <div style={{
-                      fontSize: 14, fontWeight: 800,
-                      color: allergyIsWarning ? T.danger : T.success,
-                    }}>
-                      {tier === 'clinical' && a.medicalDetailsRedacted === false ? (allergyIsWarning ? `${a.allergies}` : (a.allergies || 'None listed')) : 'Restricted'}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{
-                      fontSize: 10, fontWeight: 800, letterSpacing: 1.2,
-                      color: T.textMuted, textTransform: 'uppercase', marginBottom: 4,
-                    }}>
-                      Reported (PHT)
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: T.text }}>
-                      {formatReportedTime(a.created_at)}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex', justifyContent: 'space-between',
-                    alignItems: 'center', gap: 12,
-                    padding: '12px 18px',
-                    background: T.primaryTint,
-                    borderRadius: T.radius.md,
-                    marginBottom: 16,
-                    border: `1px solid ${T.sage300}`,
-                  }}
-                >
-                  <div>
-                    <div style={{
-                      fontSize: 10, fontWeight: 800, letterSpacing: 1.2,
-                      color: T.primarySoft, textTransform: 'uppercase',
-                      marginBottom: 3,
-                    }}>
-                      GPS coordinates
-                    </div>
-                    <div style={{
-                      fontFamily: T.mono, fontSize: 13, fontWeight: 700,
-                      color: T.primary,
-                    }}>
-                      {position ? `${position[0].toFixed(6)}, ${position[1].toFixed(6)}` : 'Not available'}
-                    </div>
-                  </div>
-                  {openMap && position && (
-                    <button type="button" style={btnGhost} onClick={() => openMap({ alertId: a.alert_id })}>
-                      <Icon name="map" size={14} /> Open map
-                    </button>
-                  )}
-                </div>
-
-                {/* Action row */}
-                <div style={{
-                  display: 'flex', gap: 10, flexWrap: 'wrap',
-                  alignItems: 'center', justifyContent: 'flex-end',
-                }}>
-                  {a.status === 'triggered' && (
-                    <button
-                      type="button"
-                      disabled={updating.has(a.alert_id)}
-                      onClick={() => updateStatus(a.alert_id, 'acknowledged')}
-                      style={{
-                        padding: '10px 20px', borderRadius: T.radius.pill,
-                        background: T.warningSoft, color: T.warning,
-                        border: `1px solid ${T.warningBorder}`,
-                        fontSize: 13, fontWeight: 700, cursor: 'pointer',
-                        fontFamily: T.font,
-                      }}
-                    >
-                      Acknowledge
-                    </button>
-                  )}
-                  {tier === 'clinical' && a.status !== 'dispatched' && (
-                    <button
-                      type="button"
-                      disabled={updating.has(a.alert_id)}
-                      onClick={() => updateStatus(a.alert_id, 'dispatched')}
-                      style={{ ...btnPrimary, padding: '10px 20px' }}
-                    >
-                      Dispatch team
-                    </button>
-                  )}
-                  {tier === 'clinical' && <button
-                    type="button"
-                    disabled={updating.has(a.alert_id)}
-                    onClick={() => updateStatus(a.alert_id, 'resolved')}
-                    style={{
-                      padding: '10px 18px', borderRadius: T.radius.pill,
-                      background: T.successSoft, color: T.success,
-                      border: `1px solid ${T.successBorder}`,
-                      fontSize: 13, fontWeight: 700, cursor: 'pointer',
-                      fontFamily: T.font,
-                    }}
-                  >
-                    Resolve
-                  </button>}
-                  {tier === 'clinical' && <button
-                    type="button"
-                    disabled={updating.has(a.alert_id)}
-                    onClick={() => updateStatus(a.alert_id, 'false_alarm')}
-                    style={{
-                      padding: '10px 16px', borderRadius: T.radius.pill,
-                      background: 'transparent', color: T.textMuted,
-                      border: `1px solid ${T.border}`,
-                      fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
-                      fontFamily: T.font,
-                    }}
-                  >
-                    False alarm
-                  </button>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <SosBand
+          alerts={activeAlerts}
+          isBusy={alertId => updating.has(alertId)}
+          onStatusChange={(alert, status) => void updateStatus(alert.alertId, status)}
+        />
       )}
     </div>
   );

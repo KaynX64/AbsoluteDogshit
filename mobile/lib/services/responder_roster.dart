@@ -178,7 +178,7 @@ class ResponderRoster extends ChangeNotifier {
     }
     _tier = tier;
     qualified = isQualified;
-    canShareLiveLocation = tier == 'community' && shareLocation;
+    canShareLiveLocation = tier != null && shareLocation;
     notifyListeners();
   }
 

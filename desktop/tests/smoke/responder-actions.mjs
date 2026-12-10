@@ -9,6 +9,7 @@ export async function verifyResponderActions(run, wait) {
       alert_id: 91, user_id: 5, first_name: 'Fixture', last_name: 'Responder SOS',
       status: 'triggered', created_at: new Date().toISOString(), phone: '0000000000',
       latitude: 16, longitude: 120, formattedAddress: 'Synthetic campus gate',
+      notes: 'Fixture notes',
       blood_type: 'O+', allergies: 'Synthetic allergy', medicalDetailsRedacted: false,
     };
     window.fetch = async (input, options = {}) => {
@@ -44,7 +45,26 @@ export async function verifyResponderActions(run, wait) {
     window.dispatchEvent(new Event('focus'));
   })()`);
 
-  const buttons = scope => run(`Array.from(document.querySelectorAll(${JSON.stringify(scope)} + ' button')).map(b => b.textContent.trim())`);
+  const band = '.app-content .sos-band';
+  const actions = scope => run(`Array.from(document.querySelectorAll(${JSON.stringify(scope)} + ' [data-action]')).map(button => button.dataset.action)`);
+  const control = (scope, action) => `document.querySelector(${JSON.stringify(`${scope} [data-action="${action}"]`)})`;
+  const status = (scope, value) => `document.querySelector(${JSON.stringify(`${scope} .sos-band__card`)})?.dataset.status === ${JSON.stringify(value)}`;
+  const verifyClinicalPanel = async scope => {
+    await wait(`document.querySelector(${JSON.stringify(scope)})?.textContent.includes('Synthetic allergy')`);
+    const panel = await run(`(() => {
+      const panel = document.querySelector(${JSON.stringify(scope)});
+      return {
+        title: panel.querySelector('h2').textContent,
+        notes: panel.querySelector('.sos-band__notes span:last-child').textContent,
+        phone: panel.querySelector('a[href^="tel:"]').getAttribute('href'),
+        time: panel.querySelector('time').textContent,
+      };
+    })()`);
+    assert.equal(panel.title, 'Active SOS');
+    assert.match(panel.notes, /Fixture notes.*Synthetic campus gate.*16\.00000, 120\.00000/);
+    assert.equal(panel.phone, 'tel:0000000000');
+    assert.match(panel.time, /PHT$/);
+  };
   const changeTier = async tier => {
     await run(`smoke.state.responderTier = ${JSON.stringify(tier)}; window.dispatchEvent(new Event('focus'))`);
   };
@@ -61,40 +81,45 @@ export async function verifyResponderActions(run, wait) {
     })()`);
     await run(`smoke.click(${JSON.stringify(returnTo)}, '.sb-item')`);
   };
-  await wait("document.querySelector('.ea-alert')?.textContent.includes('Fixture Responder SOS')");
-  assert.deepEqual(await buttons('.ea-actions'), ['Acknowledge Alert']);
-  assert.equal((await buttons('.ea-alert')).some(text => text.includes('Open map')), false, 'the map action requires staff map access');
-  assert.equal(await run("Boolean(document.querySelector('.ea-alert a[href*=maps]'))"), false);
-  await click('.ea-actions', 'Acknowledge');
-  await wait("document.querySelector('.ea-status-pill')?.textContent.includes('acknowledged')");
-  assert.equal(await run("Boolean(document.querySelector('.ea-alert'))"), true, 'Acknowledgment keeps the banner active');
+  await wait("document.querySelector('.doctor-console .sos-band')?.textContent.includes('Fixture Responder SOS')");
+  assert.deepEqual(await actions(band), ['acknowledged']);
+  assert.match(await run("document.querySelector('.sos-band').textContent"), /Medical details restricted/);
+  assert.doesNotMatch(await run("document.querySelector('.sos-band').textContent"), /Synthetic allergy|O\+/);
+  await click(band, 'Acknowledge');
+  await wait(status(band, 'acknowledged'));
   await changeTier('clinical');
-  await wait("document.querySelector('.ea-action-dispatch')");
-  await openMapFrom('.ea-alert', 'Queue');
-  await wait("document.querySelector('.ea-action-dispatch')");
-  await click('.ea-actions', 'Dispatch');
-  await wait("document.querySelector('.ea-status-pill')?.textContent.includes('dispatched')");
+  await verifyClinicalPanel('.doctor-console .sos-band');
+  assert.deepEqual(await actions(band), ['dispatched', 'resolved', 'false_alarm', 'map']);
+  await run("smoke.role('DENTIST')");
+  await verifyClinicalPanel('.doctor-console .sos-band');
+  await run("smoke.click('Alert history', '.sb-item')");
+  await verifyClinicalPanel('.rh-workspace .sos-band');
+  await run("smoke.role('DOCTOR')");
+  await run("smoke.click('Queue', '.sb-item')");
+  await openMapFrom('.doctor-console .sos-band', 'Queue');
+  await wait(control(band, 'dispatched'));
+  await click(band, 'Dispatch');
+  await wait(status(band, 'dispatched'));
   await run('smoke.denyResponderAction = true');
-  await click('.ea-actions', 'Mark Resolved');
-  await wait("!document.querySelector('.ea-action-resolve') && document.querySelector('.ea-alert')");
+  await click(band, 'Resolve');
+  await wait(`!${control(band, 'resolved')} && (${status(band, 'dispatched')})`);
   assert.equal(await run('smoke.responderAlert.status'), 'dispatched', 'Denied closure leaves the incident open');
   await changeTier(null);
-  await wait("!document.querySelector('.ea-alert')");
+  await wait("!document.querySelector('.sos-band')");
 
   await run("smoke.responderAlert.status = 'triggered'; smoke.role('EMERGENCY_RESPONDER')");
   await changeTier('community');
-  await wait("document.querySelector('.app-content')?.textContent.includes('Fixture Responder SOS')");
-  assert.deepEqual((await buttons('.app-content')).filter(text => /Acknowledge|Dispatch team|^Resolve$|False alarm/.test(text)), ['Acknowledge']);
-  await click('.app-content', 'Acknowledge');
-  await wait("document.querySelector('.app-content')?.textContent.includes('ACKNOWLEDGED')");
-  assert.equal(await run("document.querySelector('.app-content').textContent.includes('Fixture Responder SOS')"), true);
+  await wait(status(band, 'triggered'));
+  assert.deepEqual(await actions(band), ['acknowledged']);
+  await click(band, 'Acknowledge');
+  await wait(status(band, 'acknowledged'));
   await changeTier('clinical');
-  await wait("Array.from(document.querySelectorAll('.app-content button')).some(b => b.textContent.trim() === 'Resolve')");
-  await openMapFrom('.app-content', 'Dispatch');
-  await wait("Array.from(document.querySelectorAll('.app-content button')).some(b => b.textContent.trim() === 'Resolve')");
+  await verifyClinicalPanel(band);
+  await openMapFrom(band, 'Dispatch');
+  await wait(control(band, 'resolved'));
   await run('smoke.denyResponderAction = true');
-  await click('.app-content', 'Resolve');
-  await wait("!Array.from(document.querySelectorAll('.app-content button')).some(b => b.textContent.trim() === 'Resolve')");
+  await click(band, 'Resolve');
+  await wait(`!${control(band, 'resolved')} && (${status(band, 'acknowledged')})`);
   assert.equal(await run('smoke.responderAlert.status'), 'acknowledged');
 
   await run("smoke.responderAlert.status = 'triggered'; smoke.role('NURSE')");
@@ -113,13 +138,11 @@ export async function verifyResponderActions(run, wait) {
   assert.ok(alertGap >= 15.5, `Analytics header needs space below the SOS alert (gap: ${alertGap}px)`);
   await click('.app-content [role=alert]', 'Open triage board');
   await wait("document.querySelector('#nc-sos')?.textContent.includes('Fixture Responder SOS')");
-  const incidentButtons = await buttons('#nc-sos');
-  assert.equal(incidentButtons.some(text => /Dispatch|Resolve|False alarm/.test(text)), false);
-  assert.equal(incidentButtons.some(text => text.includes('Acknowledge')), true);
+  assert.deepEqual(await actions('#nc-sos'), ['acknowledged']);
   await changeTier('clinical');
-  await wait("Array.from(document.querySelectorAll('#nc-sos button')).some(b => b.textContent.includes('Resolve'))");
+  await verifyClinicalPanel('#nc-sos');
   await openMapFrom('#nc-sos', 'Triage');
-  await wait("Array.from(document.querySelectorAll('#nc-sos button')).some(b => b.textContent.includes('Resolve'))");
+  await wait(control('#nc-sos', 'resolved'));
   await click('#nc-sos', 'Resolve');
   await wait("document.querySelector('dialog[open]')?.textContent.includes('Close this SOS as resolved?')");
   await changeTier('community');
@@ -131,6 +154,6 @@ export async function verifyResponderActions(run, wait) {
     smoke.state.activeSos = [];
     window.dispatchEvent(new Event('focus'));
     smoke.role('DOCTOR');`);
-  await wait("document.querySelector('#rx-frequency') && !document.querySelector('.ea-alert')");
-  console.log('Responder action checks passed: banner, dispatch console, nurse confirmation, live downgrade, acknowledgment and denied closure.');
+  await wait("document.querySelector('#rx-frequency') && !document.querySelector('.sos-band')");
+  console.log('Shared SOS panel checks passed across the clinic consoles, Dispatch and Alert history.');
 }

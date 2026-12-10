@@ -1,49 +1,23 @@
-import { useActionFeedback } from '../../shared/ui/feedback';
-// desktop/src/features/emergency/EmergencyAlertBanner.tsx
 import { useEffect, useRef, useState } from 'react';
+import { useActionFeedback } from '../../shared/ui/feedback';
 import { useResponderAccess } from './ResponderAccess';
-import { responseMapPosition, useOpenResponseMap } from './responseMapNavigation';
+import SosBand from './SosBand';
+import { activeSosAlert, type SosAlert, type SosStatusUpdate } from './sosAlert';
 import { subscribeToDesktopEvents, useDesktopSocket } from '../../platform/realtime/desktopRealtime';
 import { API_BASE_URL } from '../../config/api';
 import { CLIENT_INSTANCE_ID } from '../../platform/realtime/clientInstance';
-import { T } from '../../theme';
-import Icon from '../../shared/ui/Icon';
-
-interface EmergencyAlert {
-  alertId: number;
-  userId: number;
-  patientName: string;
-  phone: string;
-  role?: string;
-  roleLabel?: string;
-  studentNo: string;
-  course: string;
-  bloodType?: string;
-  allergies?: string;
-  chronicConditions?: string;
-  emergencyContact?: string;
-  latitude: number | string | null;
-  longitude: number | string | null;
-  formattedAddress?: string;
-  status: string;
-  createdAt: string;
-  // Server tiering: true when the recipient's responder level is not allowed
-  // to see medical details (community / non-clinical responders).
-  medicalDetailsRedacted?: boolean;
-}
 
 export default function EmergencyAlertBanner() {
   const { notify, notice } = useActionFeedback();
-  const [alerts, setAlerts] = useState<EmergencyAlert[]>([]);
+  const [alerts, setAlerts] = useState<SosAlert[]>([]);
   const { tier, refreshAccess, canUpdateStatus } = useResponderAccess();
-  const openMap = useOpenResponseMap();
   const [updating, setUpdating] = useState<Set<number>>(new Set());
   const inFlight = useRef(new Set<number>());
   const refreshAlerts = useRef<(() => Promise<void>) | null>(null);
   const socket = useDesktopSocket();
 
   // Synthesize an audible emergency alert chime using Web Audio API
-    const playEmergencyAlarm = () => {
+  const playEmergencyAlarm = () => {
     try {
       const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
 
@@ -120,29 +94,7 @@ export default function EmergencyAlertBanner() {
           void fetchActiveAlerts();
           return;
         }
-        if (Array.isArray(data)) {
-          setAlerts(
-            data.map((a: any) => ({
-              alertId: a.alert_id,
-              userId: a.user_id,
-              patientName: `${a.first_name} ${a.last_name}`,
-              phone: a.phone,
-              role: a.primary_role,
-              roleLabel: a.roleLabel || a.primary_role,
-              studentNo: a.studentNo || a.identifier_no || 'Verified',
-              course: a.course || a.affiliation || 'PSU Lingayen',
-              bloodType: a.blood_type ?? undefined,
-              allergies: a.allergies ?? undefined,
-              chronicConditions: undefined,
-              emergencyContact: undefined,
-              latitude: a.latitude,
-              longitude: a.longitude,
-              status: a.status,
-              createdAt: a.created_at,
-              medicalDetailsRedacted: a.medicalDetailsRedacted === true,
-            }))
-          );
-        }
+        if (Array.isArray(data)) setAlerts(data.map(activeSosAlert));
       } catch (_) {}
     };
 
@@ -150,7 +102,7 @@ export default function EmergencyAlertBanner() {
     void fetchActiveAlerts();
     const unsubscribe = subscribeToDesktopEvents(socket, (on) => {
       on('reconnect', fetchActiveAlerts);
-      on('emergency:new_alert', (newAlert: EmergencyAlert) => {
+      on('emergency:new_alert', (newAlert: SosAlert) => {
         if (!accessGranted) return;
         alertVersion += 1;
         playEmergencyAlarm();
@@ -188,7 +140,7 @@ export default function EmergencyAlertBanner() {
     };
   }, [socket, tier, refreshAccess]);
 
-  const updateStatus = async (alertId: number, status: string) => {
+  const updateStatus = async (alertId: number, status: SosStatusUpdate) => {
     if (!canUpdateStatus(status) || inFlight.current.has(alertId)) return;
     inFlight.current.add(alertId);
     setUpdating(new Set(inFlight.current));
@@ -221,111 +173,13 @@ export default function EmergencyAlertBanner() {
   if (!tier || (alerts.length === 0 && !notice)) return null;
 
   return (
-    <div style={{ marginBottom: 20 }}>
+    <div className="sos-banner">
       {notice}
-      {/* ACTIVE EMERGENCY ALERTS BANNER */}
-      {alerts.map((alert) => {
-        const redacted = tier !== 'clinical' || alert.medicalDetailsRedacted !== false;
-        const position = responseMapPosition(alert.latitude, alert.longitude);
-        return (
-          <div key={alert.alertId} className="ea-alert">
-            <div className="ea-alert-head">
-              <h3 className="ea-alert-title">
-                <Icon name="emergency" size={22} fill tone="danger" />
-                ACTIVE SOS ALERT: {alert.patientName} ({alert.roleLabel || alert.studentNo || 'Campus Personnel'})
-              </h3>
-              <span className="ea-status-pill">
-                Status: {alert.status}
-              </span>
-            </div>
-
-            <div className="ea-grid">
-              <div>
-                <b>Contact:</b> {alert.phone || 'N/A'}<br />
-                <b>Role / Unit:</b> {alert.roleLabel || alert.course || 'PSU Personnel'}
-              </div>
-              <div>
-                {redacted ? (
-                  <>
-                    <b>Medical details:</b>{' '}
-                    <span style={{ color: T.warning, fontWeight: 700 }}>
-                      Not shared at your responder level
-                    </span>
-                    <br />
-                    <span style={{ fontSize: 11, color: T.textMuted }}>
-                      Reduced payload for non-clinical responders (R.A. 10173).
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <b>Blood Type:</b> {alert.bloodType || 'Unknown'}
-                    <br />
-                    <b>Allergies:</b>{' '}
-                    <span style={{ color: T.danger, fontWeight: 700 }}>
-                      {alert.allergies || 'None'}
-                    </span>
-                  </>
-                )}
-              </div>
-              <div>
-                <b>Emergency Contact:</b><br />
-                {redacted ? (
-                  <span style={{ color: T.textMuted }}>Not shared at your responder level</span>
-                ) : (
-                  (alert.emergencyContact || 'Check Profile')
-                )}
-              </div>
-              <div>
-                <b>GPS Coordinates:</b><br />
-                <code style={{ fontFamily: T.mono, fontSize: 12, color: T.textSub }}>
-                  {position ? `${position[0].toFixed(6)}, ${position[1].toFixed(6)}` : 'Not available'}
-                </code>
-                {openMap && position && (
-                  <button className="ea-map-button" type="button" onClick={() => openMap({ alertId: alert.alertId })}>
-                    <Icon name="map" size={14} /> Open map
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Action dispatch buttons */}
-            <div className="ea-actions">
-              {alert.status === 'triggered' && (
-                <button
-                  className="ea-action ea-action-ack"
-                  disabled={updating.has(alert.alertId)}
-                  onClick={() => updateStatus(alert.alertId, 'acknowledged')}
-                >
-                  Acknowledge Alert
-                </button>
-              )}
-              {tier === 'clinical' && alert.status !== 'dispatched' && (
-                <button
-                  className="ea-action ea-action-dispatch"
-                  disabled={updating.has(alert.alertId)}
-                  onClick={() => updateStatus(alert.alertId, 'dispatched')}
-                >
-                  Dispatch Response Team
-                </button>
-              )}
-              {tier === 'clinical' && <button
-                className="ea-action ea-action-resolve"
-                disabled={updating.has(alert.alertId)}
-                onClick={() => updateStatus(alert.alertId, 'resolved')}
-              >
-                Mark Resolved
-              </button>}
-              {tier === 'clinical' && <button
-                className="ea-action ea-action-false"
-                disabled={updating.has(alert.alertId)}
-                onClick={() => updateStatus(alert.alertId, 'false_alarm')}
-              >
-                False Alarm
-              </button>}
-            </div>
-          </div>
-        );
-      })}
+      <SosBand
+        alerts={alerts}
+        isBusy={alertId => updating.has(alertId)}
+        onStatusChange={(alert, status) => void updateStatus(alert.alertId, status)}
+      />
     </div>
   );
 }

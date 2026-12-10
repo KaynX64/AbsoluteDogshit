@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import 'responder_roster.dart';
 import 'responder_location_share.dart';
+import 'responder_live_location.dart';
 import 'mobile_session_data.dart';
 import '../models/responder_records.dart';
 import 'document_download.dart';
@@ -97,6 +98,11 @@ class EmergencyAlertService {
   final bool _connectRealtime;
   http.Client get _http => _client ?? ApiConfig.client;
   final roster = ResponderRoster();
+  late final liveLocation = ResponderLiveLocation(
+    roster,
+    startLocationShare,
+    _storage,
+  );
   final delivery = ValueNotifier(DeliveryStatus.pending);
   final notificationOpen = ValueNotifier<int?>(null);
   final incidentReportChanges = ValueNotifier(0);
@@ -165,7 +171,9 @@ class EmergencyAlertService {
     _jwt = token;
     MobileSessionData.instance.begin(token);
     _terminating = false;
-    roster.begin(Incident.readId(userId));
+    final accountId = Incident.readId(userId);
+    roster.begin(accountId);
+    unawaited(liveLocation.loadAutoSharePreference(accountId));
     final session = _session;
     unawaited(_startSession(session, token));
   }
@@ -204,6 +212,7 @@ class EmergencyAlertService {
   }
 
   void endSession({bool preserveNotification = false}) {
+    liveLocation.resetAccount();
     _qualificationExpiry?.cancel();
     _qualificationExpiry = null;
     MobileSessionData.instance.clear();
@@ -235,6 +244,7 @@ class EmergencyAlertService {
   /// Stops token updates while the server removes this registration.
   Future<Map<String, String>> terminationDevice() async {
     _terminating = true;
+    liveLocation.suspendAutoSharing(true);
     _pendingOpen = null;
     notificationOpen.value = null;
     _updateAlarm();
@@ -259,6 +269,7 @@ class EmergencyAlertService {
 
   void resumeRegistration() {
     _terminating = false;
+    liveLocation.suspendAutoSharing(false);
     _updateAlarm();
     if (_requestInitialized) unawaited(_syncRegistration());
   }
@@ -479,6 +490,7 @@ class EmergencyAlertService {
   Future<ResponderLocationShare?> startLocationShare(int incidentId) async {
     final token = _jwt, session = _session;
     if (token == null ||
+        _terminating ||
         !roster.canShareLiveLocation ||
         !_automatic ||
         roster[incidentId] == null) {
@@ -486,6 +498,7 @@ class EmergencyAlertService {
     }
     final share = await ResponderLocationShare.start(_http, token, incidentId);
     if (!_current(session) ||
+        _terminating ||
         !roster.canShareLiveLocation ||
         !_automatic ||
         roster[incidentId] == null) {

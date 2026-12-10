@@ -102,13 +102,37 @@ try {
       const many = entry => Array.from({ length: 30 }, (_, index) => entry(index + 1));
       const date = '2026-11-20T08:00:00.000Z';
       if (path.endsWith('/emergency/live-response')) {
+        smoke.state.liveMapReads = (smoke.state.liveMapReads || 0) + 1;
+        if (smoke.state.holdLiveMapRead) {
+          return new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => {
+              smoke.state.liveMapReadAborted = options.signal.reason?.name === 'AbortError';
+              reject(options.signal.reason);
+            }, { once: true });
+          });
+        }
         if (smoke.state.liveMapDenied) return Response.json({}, { status: 403 });
         const asOf = Date.now();
-        return Response.json({
-          asOf, incidents: [{ id: 7, latitude: 16.0305, longitude: 120.23, status: 'triggered', address: 'Campus grounds' }],
-          responders: [{ id: 11, alertId: 7, name: 'Fixture Responder', latitude: smoke.state.responderLatitude || 16.0301,
-            longitude: 120.231, accuracy: 8, updatedAt: asOf - (smoke.state.responderAge || 0) }],
-        });
+        const incidents = [];
+        const responders = [];
+        if (!smoke.state.liveMapPrimaryClosed) {
+          const patient = smoke.state.liveMapIncludePatientDetails
+            ? { name: 'Fixture Student', studentNo: '0007123', bloodType: 'AB+', allergies: 'Penicillin' }
+            : undefined;
+          incidents.push({ id: 7, latitude: '16.0305', longitude: '120.23', status: 'triggered', address: 'Campus grounds',
+            patient });
+          responders.push({ id: 11, alertId: 7, name: 'Fixture Responder', latitude: smoke.state.responderLatitude || 16.0301,
+            longitude: 120.231, accuracy: 8, updatedAt: asOf - (smoke.state.responderAge || 0) });
+          if (smoke.state.liveMapMultiple) responders.push({ id: 12, alertId: 7, name: 'Second responder',
+            latitude: 16.032, longitude: 120.228, accuracy: 6, updatedAt: asOf });
+        }
+        if (smoke.state.liveMapMultiple) {
+          incidents.push({ id: 8, latitude: 16.03, longitude: 120.235, status: 'dispatched',
+            patient: { name: 'Fixture Faculty', studentNo: null, bloodType: null, allergies: null } });
+          responders.push({ id: 13, alertId: 8, name: 'Other incident responder',
+            latitude: 16.028, longitude: 120.234, accuracy: 9, updatedAt: asOf });
+        }
+        return Response.json({ asOf, incidents, responders });
       }
       if (path.endsWith('/admin/db/tables')) return Response.json([
         { tableName: 'USERS' }, ...many(id => ({ tableName: 'FIXTURE_TABLE_' + id })),
@@ -263,18 +287,102 @@ try {
     assert.equal(await run("document.querySelectorAll('.live-response__map canvas').length"), 1, 'the campus map renders offline');
     assert.equal(await run("document.querySelector('.live-response__campus-label').textContent"), 'Pangasinan State University');
     assert.match(await run("document.querySelector('.live-response__attribution').textContent"), /OpenStreetMap contributors/);
+    if (await run("Boolean(document.querySelector('.live-response__google-map, .live-response__map-notice'))")) {
+      await wait("document.querySelector('.live-response__map-notice')?.textContent.includes('Showing the campus map')");
+      assert.equal(await run("Boolean(document.querySelector('.live-response__google-map'))"), false);
+    }
+    const preview = "document.querySelector('#response-map-preview')";
+    const responderRow = '[data-map-point="responder-11"]';
+    const moveTo = async selector => {
+      const position = await run(`(() => {
+        const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...position });
+    };
+    await moveTo('.live-response-pin--sos');
+    await wait(`${preview}?.textContent.includes('Campus grounds')`);
+    const previewFields = `Array.from(${preview}.querySelectorAll('dl div'), row =>
+      [row.querySelector('dt').textContent, row.querySelector('dd').textContent])`;
+    assert.deepEqual((await run(previewFields))[0], ['Patient details', 'Unavailable from server']);
+    assert.doesNotMatch(await run(`${preview}.textContent`), /Not recorded/);
+    await run('smoke.state.liveMapIncludePatientDetails = true');
+    await wait(`${preview}?.textContent.includes('Fixture Student')`);
+    assert.deepEqual(await run(previewFields), [
+      ['Patient name', 'Fixture Student'], ['Student number', '0007123'],
+      ['Blood type', 'AB+'], ['Allergies', 'Penicillin'],
+      ['Coordinates', '16.030500, 120.230000'], ['Reported location', 'Campus grounds'],
+      ['Status', 'Triggered'], ['Sharing responders', '1'],
+    ]);
+    await moveTo('.live-response-pin--responder');
+    await wait(`${preview}?.textContent.includes('Fixture Responder')`);
+    assert.match(await run(`${preview}.textContent`), /Incident.*SOS #7.*GPS accuracy.*±8 m.*Last update/);
+    assert.equal(await run(`document.querySelector(${JSON.stringify(responderRow)}).getAttribute('aria-pressed')`), 'false');
+    await moveTo('.live-response h1');
+    await wait(`!${preview}`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await run('document.querySelector(\'[data-map-point="sos-7"]\').focus()');
+    await wait(`${preview}?.textContent.includes('Fixture Student')`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await wait(`!${preview}`);
     await run("smoke.click('Fixture Responder', '.live-response__entry')");
     await wait(`${responderPin}.classList.contains('is-selected')`);
     const initialPosition = await run(`${responderPin}.style.transform`);
+    await moveTo(responderRow);
+    await wait(`${preview}?.textContent.includes('Fixture Responder')`);
     await run("smoke.state.responderLatitude = 16.031; smoke.state.responderAge = 22000");
     await wait(`${responderPin}.classList.contains('is-stale')`);
+    await wait(`${preview}?.textContent.includes('22s ago')`);
+    assert.match(await run(`${preview}.textContent`), /Delayed/);
     assert.notEqual(await run(`${responderPin}.style.transform`), initialPosition, 'GPS updates move the marker');
     assert.match(await run("document.querySelector('.live-response__roster').textContent"), /Last seen 22s ago/);
+    const mapCanvas = "document.querySelector('.live-response__map canvas')";
+    const readsBeforePause = await run(`smoke.mapCanvas = ${mapCanvas}; smoke.state.holdLiveMapRead = true; smoke.state.liveMapReads`);
+    await wait(`smoke.state.liveMapReads > ${readsBeforePause}`);
+    await run("smoke.click('Queue', '.sb-item')");
+    await wait("document.querySelector('.live-response')?.hidden && smoke.state.liveMapReadAborted");
+    await wait("document.querySelectorAll('.live-response-pin').length === 0");
+    assert.equal(await run(`${mapCanvas} === smoke.mapCanvas`), true, 'leaving the map keeps its canvas mounted');
+    const hiddenReads = await run('smoke.state.liveMapReads');
+    await delay(4300);
+    assert.equal(await run('smoke.state.liveMapReads'), hiddenReads, 'hidden map stops polling');
+    await run(`smoke.state.holdLiveMapRead = false; smoke.state.responderAge = 0; (${mapLink}).click()`);
+    await wait(`${responderPin} && !${responderPin}.classList.contains('is-stale')`);
+    assert.equal(await run(`${mapCanvas} === smoke.mapCanvas`), true, 'returning refreshes pins on the retained map');
+    assert.equal(await run('smoke.state.liveMapReads'), hiddenReads + 1);
+    await run("smoke.state.liveMapMultiple = true");
+    await wait("document.querySelectorAll('.live-response-pin').length === 5");
+    await run("smoke.click('SOS #7', '.live-response__entry')");
+    await wait("document.querySelectorAll('.live-response-pin').length === 3");
+    assert.equal(await run("document.querySelectorAll('.live-response-pin--responder').length"), 2);
+    assert.match(await run("document.querySelector('.live-response__roster').textContent"), /Responding to SOS #7/);
+    assert.equal(await run("document.querySelector('.live-response__roster').textContent.includes('Other incident responder')"), false);
+    await moveTo('[data-map-point="sos-8"]');
+    await wait(`${preview}?.textContent.includes('SOS #8')`);
+    assert.match(await run(`${preview}.textContent`), /Dispatched/);
+    assert.doesNotMatch(await run(`${preview}.textContent`), /Reported location|Student number/);
+    assert.deepEqual((await run(previewFields)).slice(0, 4), [
+      ['Patient name', 'Fixture Faculty'], ['Blood type', 'Not recorded'], ['Allergies', 'Not recorded'],
+      ['Coordinates', '16.030000, 120.235000'],
+    ]);
+    assert.ok(await run(`${preview}.getBoundingClientRect().left > document.querySelector('.live-response__map-frame').getBoundingClientRect().right - 30`),
+      'a sidebar row with a filtered-out pin anchors the preview by that row');
+    await run('document.activeElement.blur()');
+    await moveTo('.live-response h1');
+    await wait(`!${preview}`);
     const capture = await send('Page.captureScreenshot', { format: 'png' });
     await writeFile(join(screenshots, 'live-response-map.png'), Buffer.from(capture.data, 'base64'));
+    await run("smoke.state.liveMapPrimaryClosed = true");
+    await wait("document.querySelectorAll('.live-response-pin').length === 2");
+    assert.match(await run("document.querySelector('.live-response__roster').textContent"), /Other incident responder/);
+    await moveTo('[data-map-point="sos-8"]');
+    await wait(`${preview}?.textContent.includes('Fixture Faculty')`);
     await run("smoke.state.liveMapDenied = true");
     await wait("document.querySelector('.live-response__status').textContent === 'Map access ended'");
     assert.equal(await run("document.querySelectorAll('.live-response-pin').length"), 0, 'revoked access clears every marker');
+    assert.equal(await run(`Boolean(${preview})`), false, 'revoked access clears the patient preview');
     console.log('Emergency Response Map checks passed.');
   } else if (process.argv.includes('--clinic-themes-only')) {
     await checkClinicThemes();

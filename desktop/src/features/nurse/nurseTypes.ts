@@ -1,21 +1,3 @@
-export interface SosAlert {
-  alert_id: number;
-  first_name: string;
-  last_name: string;
-  phone?: string;
-  studentNo?: string;
-  course?: string;
-  roleLabel?: string;
-  blood_type?: string;
-  allergies?: string;
-  notes?: string;
-  medicalDetailsRedacted?: boolean;
-  latitude?: number | string | null;
-  longitude?: number | string | null;
-  status: string;
-  created_at: string;
-}
-
 export interface ExpectedItem {
   appointment_id: number;
   patient_id: number;

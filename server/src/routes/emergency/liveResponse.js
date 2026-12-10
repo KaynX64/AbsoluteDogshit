@@ -4,6 +4,7 @@ import { pool } from '../../db/pool.js';
 import { getResponderAudience, resolveResponderAccess } from '../../emergency/responderAccess.js';
 import { canShareLiveResponseLocation, canViewLiveResponseMap } from '../../emergency/liveResponseAccess.js';
 import { requirePrivacyConsent } from '../../middleware/consent.js';
+import { decrypt } from '../../utils/cryptoVault.js';
 import { logPhiAccess } from '../../utils/phiLogger.js';
 
 const ACTIVE = "'triggered', 'acknowledged', 'dispatched'";
@@ -67,10 +68,24 @@ export function registerLiveResponseRoutes(router) {
   });
 
   router.get('/live-response', authenticateToken, requireMapAccess, requirePrivacyConsent, async (req, res) => {
-    const [incidents] = await pool.query(
-      `SELECT alert_id AS id, latitude, longitude, location_label AS address, status
-         FROM EMERGENCY_ALERTS WHERE status IN (${ACTIVE}) ORDER BY alert_id DESC`,
+    const [rows] = await pool.query(
+      `SELECT a.alert_id AS id, a.latitude, a.longitude, a.location_label AS address, a.status,
+              u.first_name, u.last_name, sp.student_no, hp.blood_type, hp.allergies
+         FROM EMERGENCY_ALERTS a
+         JOIN USERS u ON u.user_id = a.user_id
+         LEFT JOIN STUDENT_PROFILES sp ON sp.user_id = a.user_id
+         LEFT JOIN HEALTH_PROFILES hp ON hp.user_id = a.user_id AND hp.deleted_at IS NULL
+         WHERE a.status IN (${ACTIVE}) ORDER BY a.alert_id DESC`,
     );
+    const incidents = rows.map(({ first_name, last_name, student_no, blood_type, allergies, ...incident }) => ({
+      ...incident,
+      patient: {
+        name: [first_name, last_name].filter(Boolean).join(' '),
+        studentNo: student_no,
+        bloodType: blood_type,
+        allergies: decrypt(allergies),
+      },
+    }));
     if (incidents.length) {
       await logPhiAccess({
         viewerUserId: req.user.user_id,
@@ -93,7 +108,7 @@ export function registerLiveResponseRoutes(router) {
       ),
       pool.query('SELECT jti FROM REVOKED_SESSIONS WHERE jti IN (?)', [candidates.map(share => share.jti)]),
     ]);
-    const eligible = new Set(audience.filter(({ tier }) => tier === 'community').map(({ userId }) => userId));
+    const eligible = new Set(audience.map(({ userId }) => userId));
     const accountById = new Map(accounts.map(account => [account.user_id, account]));
     const revokedSessions = new Set(revoked.map(({ jti }) => jti));
     const now = Date.now();

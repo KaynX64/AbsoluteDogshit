@@ -81,9 +81,10 @@ const request = (path, { roles, userId = 21, method = 'GET', headers = {}, body,
 };
 
 test('live SOS locations are session-owned and visible only to appointed desktop staff', async t => {
+  const { encrypt } = await import('../src/utils/cryptoVault.js');
   t.mock.timers.enable({ apis: ['Date'] });
   const now = Date.now();
-  const roles = new Map([[21, 'NURSE'], [31, 'STUDENT'], [32, 'FACULTY'], [33, 'NURSE']]);
+  const roles = new Map([[21, 'NURSE'], [31, 'STUDENT'], [32, 'FACULTY'], [33, 'NURSE'], [34, 'NURSE']]);
   const appointments = new Map([...roles].filter(([id]) => id !== 33).map(([id, role]) => [id, {
     appointment_id: id, level: role === 'NURSE' ? 'staff' : 'community', status: 'active',
     starts_at: new Date(now - 1000), expires_at: new Date(now + 600_000),
@@ -91,6 +92,8 @@ test('live SOS locations are session-owned and visible only to appointed desktop
   let incidentOpen = true;
   let consent = true;
   let auditedReads = 0;
+  const incident = { id: 7, latitude: '16.03', longitude: '120.23', address: null, status: 'triggered' };
+  const allergy = encrypt('Penicillin');
   const revoked = new Set();
   t.mock.method(pool, 'query', async (sql, params) => {
     if (sql.includes('NOT EXISTS (SELECT 1 FROM REVOKED_SESSIONS')) {
@@ -120,7 +123,9 @@ test('live SOS locations are session-owned and visible only to appointed desktop
     if (sql.includes('is_qualified_responder')) return [[{ is_active: 1, deleted_at: null, is_qualified_responder: 1 }]];
     if (sql.includes('FROM EMERGENCY_ALERTS')) {
       if (params) return [incidentOpen && params[0] === 7 && params[1] !== 32 ? [{ alert_id: 7 }] : []];
-      return [incidentOpen ? [{ id: 7, latitude: '16.03', longitude: '120.23', status: 'triggered' }] : []];
+      return [incidentOpen ? [{
+        ...incident, first_name: 'Test', last_name: 'Patient', student_no: '0007123', blood_type: 'AB+', allergies: allergy,
+      }] : []];
     }
     assert.fail(`Unexpected query: ${sql}`);
   });
@@ -136,12 +141,14 @@ test('live SOS locations are session-owned and visible only to appointed desktop
   const dispatch = client(21, 'desktop_password');
   const sharer = client(31, 'mobile_password', 'location-session');
   const other = client(32, 'mobile_google');
+  const mobileStaff = client(34, 'mobile_password');
   const location = { latitude: 16.0305, longitude: 120.231, accuracy: 8, sequence: 1 };
 
   assert.equal((await request('/api/emergency/live-response')).status, 401);
   assert.equal((await client(21, 'mobile_password')()).status, 403);
   assert.equal((await client(31, 'desktop_password')()).status, 403);
   assert.equal((await client(33, 'desktop_password')()).status, 403);
+  assert.equal((await client(33, 'mobile_password')('/shares', 'POST', { alertId: 7 })).status, 403);
   assert.equal((await dispatch('/shares', 'POST', { alertId: 7 })).status, 403);
   assert.equal((await other('/shares', 'POST', { alertId: 7 })).status, 409);
   consent = false;
@@ -170,11 +177,22 @@ test('live SOS locations are session-owned and visible only to appointed desktop
   assert.equal(read.headers.get('cache-control'), 'no-store');
   const data = await read.json();
   assert.equal(auditedReads, 1);
-  assert.deepEqual(data.incidents.map(incident => incident.id), [7]);
+  assert.deepEqual(data.incidents, [{
+    ...incident, patient: { name: 'Test Patient', studentNo: '0007123', bloodType: 'AB+', allergies: 'Penicillin' },
+  }]);
   assert.deepEqual(data.responders, [{
     id: 31, alertId: 7, name: 'Test Responder', latitude: 16.031,
     longitude: 120.231, accuracy: 8, updatedAt: now,
   }]);
+  const staffStart = await mobileStaff('/shares', 'POST', { alertId: 7 });
+  assert.equal(staffStart.status, 201);
+  const staffShare = `/shares/${(await staffStart.json()).id}`;
+  assert.equal((await mobileStaff(staffShare, 'PUT', location)).status, 204);
+  const simultaneous = (await (await dispatch()).json()).responders;
+  assert.deepEqual(simultaneous.map(responder => [responder.id, responder.alertId, responder.latitude]), [
+    [31, 7, 16.031], [34, 7, 16.0305],
+  ]);
+  assert.equal((await mobileStaff(staffShare, 'DELETE')).status, 204);
   assert.equal((await other(share, 'DELETE')).status, 204);
   assert.equal((await (await dispatch()).json()).responders.length, 1);
   assert.equal((await sharer(share, 'DELETE')).status, 204);

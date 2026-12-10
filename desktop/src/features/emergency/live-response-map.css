@@ -10,6 +10,8 @@
   padding: 4px 0;
 }
 
+.live-response[hidden] { display: none; }
+
 .live-response__head {
   display: flex;
   align-items: center;
@@ -62,8 +64,12 @@
 
 .live-response__map { position: absolute; inset: 0; background: #e6eadc; }
 .live-response__campus-label { font-size: 11px; font-weight: 700; }
+.live-response__google-map { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.live-response__map[aria-hidden='true'] { visibility: hidden; }
+/* The Google frame needs to render its first tiles before it replaces the campus map. */
+.live-response__google-map[aria-hidden='true'] { opacity: 0; pointer-events: none; }
 
-.live-response__reset, .live-response__attribution {
+.live-response__controls, .live-response__attribution {
   position: absolute;
   z-index: 1000;
   right: 8px;
@@ -71,8 +77,16 @@
   color: var(--text);
 }
 
-.live-response__reset {
+.live-response__controls {
   top: 8px;
+  display: flex;
+  gap: 6px;
+  background: transparent;
+}
+
+.live-response__controls button {
+  background: var(--surface);
+  color: var(--text);
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
@@ -90,6 +104,20 @@
   padding: 3px 7px;
   border-radius: 5px 0 0;
   font-size: 10px;
+}
+
+.live-response__map-notice {
+  position: absolute;
+  z-index: 1000;
+  right: 8px;
+  bottom: 22px;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
 }
 
 .live-response__roster {
@@ -123,8 +151,8 @@
   cursor: pointer;
 }
 
-.live-response__entry:disabled { cursor: default; }
-.live-response__entry:hover:not(:disabled), .live-response__entry[aria-pressed='true'] {
+.live-response__entry[aria-disabled='true'] { cursor: default; }
+.live-response__entry:hover, .live-response__entry[aria-pressed='true'], .live-response__entry[aria-describedby='response-map-preview'] {
   border-color: var(--border);
   background: var(--surface-2);
 }
@@ -144,12 +172,56 @@
 
 .live-response-pin { border: 2px solid #fff; box-shadow: 0 1px 4px #0005; font: 700 13px/1 sans-serif; }
 .live-response-pin--sos, .live-response__symbol--sos { background: #b63135; }
-.live-response-pin--responder, .live-response__symbol--responder { background: #226d80; }
+.live-response-pin--responder, .live-response__symbol--responder { background: #196bb6; }
 .live-response-pin.is-selected { outline: 3px solid #172e3c; }
+.live-response-pin.is-previewed { box-shadow: 0 0 0 4px #172e3c48; }
 .live-response-pin.is-stale, .live-response__symbol.is-stale { background: #596671; }
 
+.live-response__preview {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: var(--z-drawer);
+  visibility: hidden;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 11px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.live-response__preview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.live-response__preview-stale {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.live-response__preview--sos { max-width: min(320px, calc(100vw - 16px)); }
+.live-response__preview dl { display: grid; gap: 5px; margin: 9px 0 0; }
+.live-response__preview dl div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px; }
+.live-response__preview-section-start { padding-top: 6px; border-top: 1px solid var(--border); }
+.live-response__preview dt { color: var(--text-sub); }
+.live-response__preview dd { margin: 0; font-weight: 600; }
+
 @media (max-width: 950px), (max-height: 670px) {
-  .app-content:has(> .live-response) { padding: 16px; }
+  .app-content:has(> .live-response:not([hidden])) { padding: 16px; }
   .live-response { height: auto; }
   .live-response__body { grid-template-columns: 1fr; }
   .live-response__map-frame { min-height: clamp(290px, 48vh, 440px); }

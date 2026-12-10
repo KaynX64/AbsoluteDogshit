@@ -1,7 +1,9 @@
 import Dialog from '../../shared/ui/Dialog';
-import { NURSE_CSS, ConsoleHeader, SkeletonRows, EmptyState, StatTile, isOverdue, card, mono, iconChip, smallButton, duration } from './nursePresentation';
-import type { SosAlert, ExpectedItem } from './nurseTypes';
-import SosBand from './SosBand';
+import { NURSE_CSS, ConsoleHeader, SkeletonRows, EmptyState, StatTile, isOverdue, card, mono, iconChip, smallButton } from './nursePresentation';
+import { duration } from '../../shared/formatters';
+import type { ExpectedItem } from './nurseTypes';
+import SosBand from '../emergency/SosBand';
+import { activeSosAlert, orderActiveSosAlerts, type SosAlert, type SosStatusUpdate } from '../emergency/sosAlert';
 import { useResponderAccess } from '../emergency/ResponderAccess';
 import ExpectedArrivals from './ExpectedArrivals';
 // desktop/src/features/nurse/NurseConsole.tsx
@@ -23,7 +25,7 @@ import ExpectedArrivals from './ExpectedArrivals';
 //   • Colour comes from ../theme tokens. Only hover / focus-visible /
 //     responsive / keyframe state lives in the scoped <style> block below,
 //     because inline styles cannot express it.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QrIntakeScanner from '../appointments/QrIntakeScanner';
 import InventoryManager from '../inventory/InventoryManager';
 import AnalyticsDashboard from '../analytics/AnalyticsDashboard';
@@ -105,8 +107,8 @@ export default function NurseConsole({
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [loadingQueue, setLoadingQueue] = useState(false);
   const [lastSync, setLastSync] = useState<Date | null>(null);
-  const [activeSosCount, setActiveSosCount] = useState<number>(0);
   const [sosAlerts, setSosAlerts] = useState<SosAlert[]>([]);
+  const sosReadScope = useRef<{ request?: AbortController } | null>(null);
   const [sosBusyId, setSosBusyId] = useState<number | null>(null);
   const [sosError, setSosError] = useState('');
   const [sosConfirm, setSosConfirm] = useState<{ alert: SosAlert; status: 'resolved' | 'false_alarm' } | null>(null);
@@ -158,24 +160,28 @@ export default function NurseConsole({
   };
 
   const fetchActiveSosCount = async () => {
+    const scope = sosReadScope.current;
+    if (!scope) return;
+    scope.request?.abort();
+    const request = new AbortController();
+    scope.request = request;
     const token = localStorage.getItem('valetudo_token');
     try {
       const res = await fetch(`${API_BASE_URL}/api/emergency/active`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: request.signal,
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setSosAlerts(data);
-          setActiveSosCount(data.length);
-        }
-      }
+      if (request.signal.aborted) return;
+      if (res.status === 401 || res.status === 403) setSosAlerts([]);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!request.signal.aborted && Array.isArray(data)) setSosAlerts(data.map(activeSosAlert));
     } catch (_) {}
   };
 
   const updateSosStatus = async (
     alertId: number,
-    status: 'acknowledged' | 'dispatched' | 'resolved' | 'false_alarm'
+    status: SosStatusUpdate
   ) => {
     if (sosBusyId !== null || !canUpdateStatus(status)) return;
     const closing = status === 'resolved' || status === 'false_alarm';
@@ -266,8 +272,21 @@ export default function NurseConsole({
 
   const socket = useDesktopSocket();
   useEffect(() => {
+    if (!tier) {
+      setSosAlerts([]);
+      return;
+    }
+    const scope: { request?: AbortController } = {};
+    sosReadScope.current = scope;
+    void fetchActiveSosCount();
+    return () => {
+      sosReadScope.current = null;
+      scope.request?.abort();
+    };
+  }, [tier, viewMode, socket]);
+
+  useEffect(() => {
     fetchLiveQueue();
-    fetchActiveSosCount();
     fetchNoShowCount();
     fetchInventoryStats();
     // Prime the "Expected today" metric on first paint; the tab only refetched
@@ -382,15 +401,6 @@ export default function NurseConsole({
     return { avg, longest };
   }, [waiting]);
 
-  const orderedSos = useMemo(() => {
-    const rank: Record<string, number> = { triggered: 0, acknowledged: 1, dispatched: 2 };
-    return [...sosAlerts].sort(
-      (a, b) =>
-        (rank[a.status] ?? 3) - (rank[b.status] ?? 3) ||
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
-  }, [sosAlerts]);
-
   const unacknowledged = sosAlerts.filter((a) => a.status === 'triggered').length;
   const stockTotal = invStats.lowStockCount + invStats.expiringSoonCount + invStats.expiredCount;
 
@@ -411,19 +421,21 @@ export default function NurseConsole({
     month: 'short',
   });
 
-  const sosHasAlerts = sosAlerts.length > 0;
+  const activeSosCount = tier ? sosAlerts.length : 0;
+  const sosHasAlerts = activeSosCount > 0;
 
   /* ═══════════════════════════════════════════════════════════
      SOS BAND — one component, reused by triage and expected
      ═══════════════════════════════════════════════════════════ */
   const sosBand = !sosHasAlerts ? null : (
     <SosBand
-      sosAlerts={sosAlerts}
-      unacknowledged={unacknowledged}
-      orderedSos={orderedSos}
-      sosBusyId={sosBusyId}
-      updateSosStatus={updateSosStatus}
-      setSosConfirm={setSosConfirm}
+      id="nc-sos"
+      alerts={sosAlerts}
+      isBusy={alertId => sosBusyId === alertId}
+      onStatusChange={(alert, status) => {
+        if (status === 'resolved' || status === 'false_alarm') setSosConfirm({ alert, status });
+        else void updateSosStatus(alert.alertId, status);
+      }}
     />
   );
 
@@ -472,7 +484,7 @@ export default function NurseConsole({
                   {sosConfirm.status === 'resolved' ? 'Close this SOS as resolved?' : 'Close as a false alarm?'}
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: T.fs.body, color: T.textSub, lineHeight: T.lh.normal }}>
-                  {sosConfirm.alert.first_name} {sosConfirm.alert.last_name} · alert #{sosConfirm.alert.alert_id}.
+                  {sosConfirm.alert.patientName} · alert #{sosConfirm.alert.alertId}.
                   This notifies responders and asks you to file the incident report.
                 </p>
               </div>
@@ -486,7 +498,7 @@ export default function NurseConsole({
               <button
                 type="button"
                 disabled={sosBusyId !== null}
-                onClick={() => void updateSosStatus(sosConfirm.alert.alert_id, sosConfirm.status)}
+                onClick={() => void updateSosStatus(sosConfirm.alert.alertId, sosConfirm.status)}
                 style={{
                   ...smallButton(true, sosConfirm.status === 'resolved' ? T.success : T.danger),
                   padding: '9px 20px',
@@ -506,6 +518,7 @@ export default function NurseConsole({
      incoming SOS is never invisible while stock work is open.
      ═══════════════════════════════════════════════════════════ */
   if (viewMode === 'inventory' || viewMode === 'analytics') {
+    const [firstAlert] = orderActiveSosAlerts(sosAlerts);
     return (
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <style>{NURSE_CSS}</style>
@@ -533,7 +546,7 @@ export default function NurseConsole({
             <span style={{ flex: 1, minWidth: 180 }}>
               {sosAlerts.length} active SOS {sosAlerts.length === 1 ? 'alert' : 'alerts'}
               {unacknowledged > 0 ? ` · ${unacknowledged} unacknowledged` : ''} ·{' '}
-              {orderedSos[0] ? `${orderedSos[0].first_name} ${orderedSos[0].last_name}` : ''}
+              {firstAlert?.patientName}
             </span>
             {onViewModeChange && (
               <button

@@ -1,0 +1,208 @@
+.sos-band {
+  background: var(--surface);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--r-xl);
+  box-shadow: 0 18px 42px -34px color-mix(in srgb, var(--danger) 80%, transparent);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sos-band__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--danger-soft);
+  border-bottom: 1px solid var(--danger-border);
+}
+
+.sos-band__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-md);
+  background: var(--danger);
+  color: var(--text-on-danger);
+}
+
+.sos-band__heading { flex: 1 1 150px; }
+.sos-band__heading h2 {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-extrabold);
+  letter-spacing: var(--ls-tight);
+}
+
+.sos-band__heading p {
+  margin: 2px 0 0;
+  color: var(--text-sub);
+  font-size: var(--fs-meta);
+}
+
+.sos-band__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 16px;
+  max-height: var(--sos-list-max-height, 380px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.sos-band__card {
+  --sos-status: var(--text-sub);
+  --sos-status-bg: var(--sage-100);
+  --sos-status-border: var(--border);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--sos-status);
+  border-radius: var(--r-lg);
+  overflow-wrap: anywhere;
+}
+
+.sos-band__card[data-status='triggered'] { --sos-status: var(--danger); }
+.sos-band__card[data-status='acknowledged'] {
+  --sos-status: var(--warning);
+  --sos-status-bg: var(--warning-soft);
+  --sos-status-border: var(--warning-border);
+}
+.sos-band__card[data-status='dispatched'] {
+  --sos-status: var(--info);
+  --sos-status-bg: var(--info-soft);
+  --sos-status-border: var(--info-border);
+}
+
+.sos-band__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sos-band__patient { flex: 1 1 180px; min-width: 0; }
+.sos-band__identity,
+.sos-band__details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sos-band__identity strong { font-size: var(--fs-body-lg); font-weight: var(--fw-extrabold); }
+.sos-band__identity span,
+.sos-band__elapsed { font: var(--fs-meta) var(--mono); letter-spacing: 0.2px; }
+.sos-band__identity span { color: var(--text-muted); }
+.sos-band__details { gap: 6px; margin-top: 8px; }
+.sos-band .material-symbols-outlined { flex-shrink: 0; }
+
+.sos-band__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--sage-100);
+  color: var(--text-sub);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+}
+
+.sos-band__badge[data-tone='neutral'] { border: 1px solid var(--border); }
+.sos-band__badge[data-tone='info'] {
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--info);
+}
+.sos-band__badge[data-tone='danger'] {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+.sos-band__badge[data-tone='urgent'],
+.sos-band__card[data-status='triggered'] .sos-band__status {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--text-on-danger);
+}
+a.sos-band__badge:hover { text-decoration: underline; }
+
+.sos-band__notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--text-sub);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-normal);
+}
+.sos-band__notes .material-symbols-outlined { margin-top: 1px; color: var(--text-muted); }
+
+.sos-band__timing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.sos-band__status {
+  background: var(--sos-status-bg);
+  border: 1px solid var(--sos-status-border);
+  color: var(--sos-status);
+}
+.sos-band__elapsed { color: var(--sos-status); font-weight: var(--fw-bold); }
+.sos-band__timing time { color: var(--text-muted); font-size: var(--fs-caption); }
+
+.sos-band__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.sos-band__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--text-sub);
+  font: var(--fw-bold) var(--fs-meta) var(--font);
+  cursor: pointer;
+}
+.sos-band__button[data-action='acknowledged'] {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--text-on-danger);
+}
+.sos-band__button[data-action='dispatched'] { color: var(--info); }
+.sos-band__button[data-action='resolved'] {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--text-on-success);
+}
+.sos-band__button[data-action='map'] { color: var(--primary); margin-inline-start: auto; }
+.sos-band__button:disabled { opacity: .6; cursor: default; }
+
+.doctor-console > .sos-banner { margin-bottom: 20px; min-height: 0; }
+
+@media screen and (min-width: 1024px) and (min-height: 700px) {
+  .doctor-console[data-clinic-workspace='true'] > .sos-banner,
+  .rh-workspace > .sos-banner { --sos-list-max-height: min(30vh, 380px); }
+}

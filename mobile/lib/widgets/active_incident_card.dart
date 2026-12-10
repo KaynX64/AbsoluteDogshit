@@ -6,14 +6,18 @@ import '../services/responder_roster.dart';
 import 'responder_style.dart';
 import 'sos_alert_actions.dart';
 
-Future<void> openIncidentMap(BuildContext context, Incident incident) async {
+Future<void> openIncidentMap(
+  BuildContext context,
+  Incident incident, {
+  bool directions = false,
+}) async {
   final lat = incident.latitude, lng = incident.longitude;
   if (lat == null || lng == null) return;
   try {
     if (await launchUrl(
-      Uri.https('www.google.com', '/maps/search/', {
+      Uri.https('www.google.com', directions ? '/maps/dir/' : '/maps/search/', {
         'api': '1',
-        'query': '$lat,$lng',
+        if (directions) 'destination': '$lat,$lng' else 'query': '$lat,$lng',
       }),
       mode: LaunchMode.externalApplication,
     )) {

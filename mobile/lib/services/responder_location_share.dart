@@ -58,7 +58,7 @@ class ResponderLocationShare {
         return LocationUpdate.ended;
       }
     } catch (_) {
-      // Recover on the next foreground GPS update. Nothing is queued offline.
+      // Recover on the next GPS update. Nothing is queued offline.
     }
     return LocationUpdate.retry;
   }

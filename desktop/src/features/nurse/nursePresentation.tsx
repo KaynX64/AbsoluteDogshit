@@ -2,32 +2,6 @@ import type { CSSProperties, ReactNode } from 'react';
 import { T, iconBtn, liveObject } from '../../theme';
 import Icon from '../../shared/ui/Icon';
 
-/** ISO timestamp → minutes elapsed, else null. */
-export function minutesSinceIso(iso?: string | null): number | null {
-  if (!iso) return null;
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return null;
-  const diff = Math.floor((Date.now() - t) / 60000);
-  return diff >= 0 ? diff : 0;
-}
-
-/** 0 → "just now", 47 → "47m", 92 → "1h 32m". */
-export function duration(mins: number | null): string {
-  if (mins == null) return '—';
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m`;
-  const h = Math.floor(mins / 60);
-  const rest = mins % 60;
-  return rest ? `${h}h ${rest}m` : `${h}h`;
-}
-
-export function clockOf(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 /** "2026-11-08" → "Today" / "08 Nov" without UTC drift. */
 export function dayLabel(dateStr?: string | null): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
@@ -42,12 +16,6 @@ export function isOverdue(dateTime?: string | null): boolean {
   if (!dateTime) return false;
   const t = new Date(dateTime).getTime();
   return !Number.isNaN(t) && t < Date.now() - 5 * 60000;
-}
-
-export function allergyIsReal(value?: string | null): boolean {
-  if (!value) return false;
-  const v = value.trim().toLowerCase();
-  return v !== '' && v !== 'none' && v !== 'none reported' && v !== 'none listed' && v !== 'n/a';
 }
 
 export const card: CSSProperties = liveObject(() => ({
