@@ -21,6 +21,10 @@ export async function verifyResponderActions(run, wait) {
         }
         return Response.json([alert]);
       }
+      if (path.endsWith('/emergency/live-response')) {
+        const { alert_id: id, latitude, longitude, status } = smoke.responderAlert;
+        return Response.json({ incidents: [{ id, latitude, longitude, status }], responders: [], asOf: Date.now() });
+      }
       if (path.endsWith('/emergency/91/status')) {
         const { status } = JSON.parse(options.body);
         smoke.responderChanges.push(status);
@@ -36,6 +40,7 @@ export async function verifyResponderActions(run, wait) {
       return smoke.originalResponderFetch(input, options);
     };
     smoke.state.responderTier = 'community';
+    smoke.state.liveMapAllowed = true;
     window.dispatchEvent(new Event('focus'));
   })()`);
 
@@ -44,13 +49,28 @@ export async function verifyResponderActions(run, wait) {
     await run(`smoke.state.responderTier = ${JSON.stringify(tier)}; window.dispatchEvent(new Event('focus'))`);
   };
   const click = (scope, text) => run(`smoke.click(${JSON.stringify(text)}, ${JSON.stringify(scope + ' button')})`);
+  const openMapFrom = async (scope, returnTo) => {
+    await wait(`Array.from(document.querySelectorAll(${JSON.stringify(scope + ' button')})).some(button => button.textContent.includes('Open map'))`);
+    await click(scope, 'Open map');
+    await wait("document.querySelector('.live-response__entry[aria-pressed=true]')?.textContent.includes('SOS #91')");
+    await wait(`(() => {
+      const map = document.querySelector('.live-response__map')?.getBoundingClientRect();
+      const pin = document.querySelector('.live-response-pin--sos.is-selected')?.getBoundingClientRect();
+      return pin && Math.abs(pin.left + pin.width / 2 - (map.left + map.width / 2)) < 4 &&
+        Math.abs(pin.top + pin.height / 2 - (map.top + map.height / 2)) < 4;
+    })()`);
+    await run(`smoke.click(${JSON.stringify(returnTo)}, '.sb-item')`);
+  };
   await wait("document.querySelector('.ea-alert')?.textContent.includes('Fixture Responder SOS')");
   assert.deepEqual(await buttons('.ea-actions'), ['Acknowledge Alert']);
-  assert.equal(await run("Boolean(document.querySelector('.ea-alert a[href*=maps]'))"), true);
+  assert.equal((await buttons('.ea-alert')).some(text => text.includes('Open map')), false, 'the map action requires staff map access');
+  assert.equal(await run("Boolean(document.querySelector('.ea-alert a[href*=maps]'))"), false);
   await click('.ea-actions', 'Acknowledge');
   await wait("document.querySelector('.ea-status-pill')?.textContent.includes('acknowledged')");
   assert.equal(await run("Boolean(document.querySelector('.ea-alert'))"), true, 'Acknowledgment keeps the banner active');
   await changeTier('clinical');
+  await wait("document.querySelector('.ea-action-dispatch')");
+  await openMapFrom('.ea-alert', 'Queue');
   await wait("document.querySelector('.ea-action-dispatch')");
   await click('.ea-actions', 'Dispatch');
   await wait("document.querySelector('.ea-status-pill')?.textContent.includes('dispatched')");
@@ -69,6 +89,8 @@ export async function verifyResponderActions(run, wait) {
   await wait("document.querySelector('.app-content')?.textContent.includes('ACKNOWLEDGED')");
   assert.equal(await run("document.querySelector('.app-content').textContent.includes('Fixture Responder SOS')"), true);
   await changeTier('clinical');
+  await wait("Array.from(document.querySelectorAll('.app-content button')).some(b => b.textContent.trim() === 'Resolve')");
+  await openMapFrom('.app-content', 'Dispatch');
   await wait("Array.from(document.querySelectorAll('.app-content button')).some(b => b.textContent.trim() === 'Resolve')");
   await run('smoke.denyResponderAction = true');
   await click('.app-content', 'Resolve');
@@ -96,6 +118,8 @@ export async function verifyResponderActions(run, wait) {
   assert.equal(incidentButtons.some(text => text.includes('Acknowledge')), true);
   await changeTier('clinical');
   await wait("Array.from(document.querySelectorAll('#nc-sos button')).some(b => b.textContent.includes('Resolve'))");
+  await openMapFrom('#nc-sos', 'Triage');
+  await wait("Array.from(document.querySelectorAll('#nc-sos button')).some(b => b.textContent.includes('Resolve'))");
   await click('#nc-sos', 'Resolve');
   await wait("document.querySelector('dialog[open]')?.textContent.includes('Close this SOS as resolved?')");
   await changeTier('community');
@@ -103,6 +127,7 @@ export async function verifyResponderActions(run, wait) {
 
   await run(`window.fetch = smoke.originalResponderFetch;
     smoke.state.responderTier = 'clinical';
+    smoke.state.liveMapAllowed = false;
     smoke.state.activeSos = [];
     window.dispatchEvent(new Event('focus'));
     smoke.role('DOCTOR');`);

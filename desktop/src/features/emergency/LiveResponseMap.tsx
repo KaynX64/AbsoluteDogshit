@@ -6,6 +6,7 @@ import { EMERGENCY_RESPONSE_MAP_LABEL } from '../../app/consoleNavigation';
 import { API_BASE_URL } from '../../config/api';
 import Icon from '../../shared/ui/Icon';
 import { useResponderAccess } from './ResponderAccess';
+import { responseMapPosition, type ResponseMapTarget } from './responseMapNavigation';
 import basemap from './lingayen-basemap.geo.json';
 import './live-response-map.css';
 
@@ -47,26 +48,18 @@ type MapPoint = {
   stale?: boolean;
 };
 
-function incidentPosition(incident: Incident): LatLngTuple | null {
-  if (incident.latitude == null || incident.longitude == null) return null;
-  const latitude = Number(incident.latitude), longitude = Number(incident.longitude);
-  return Number.isFinite(latitude) && Number.isFinite(longitude) &&
-    Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 && (latitude !== 0 || longitude !== 0)
-    ? [latitude, longitude] : null;
-}
-
 function statusLabel(status: Incident['status']) {
   return { triggered: 'Triggered', acknowledged: 'Acknowledged', dispatched: 'Dispatched' }[status];
 }
 
-export default function LiveResponseMap() {
+export default function LiveResponseMap({ target }: { target: ResponseMapTarget | null }) {
   const { canViewLiveMap } = useResponderAccess();
   return canViewLiveMap
-    ? <AuthorizedMap />
+    ? <AuthorizedMap target={target} />
     : <section className="live-response" data-workspace-view><h1>{EMERGENCY_RESPONSE_MAP_LABEL}</h1><p>Map access requires a current staff responder appointment.</p></section>;
 }
 
-function AuthorizedMap() {
+function AuthorizedMap({ target }: { target: ResponseMapTarget | null }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [status, setStatus] = useState<'loading' | 'live' | 'unavailable' | 'denied'>('loading');
   const [selected, setSelected] = useState<string | null>(null);
@@ -74,6 +67,7 @@ function AuthorizedMap() {
   const leaflet = useRef<LeafletMap | null>(null);
   const markers = useRef(new Map<string, Marker>());
   const accuracyCircle = useRef<Circle | null>(null);
+  const focusedTarget = useRef<ResponseMapTarget | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('valetudo_token');
@@ -140,7 +134,7 @@ function AuthorizedMap() {
   const incidents: MapPoint[] = (snapshot?.incidents ?? []).map(incident => ({
     key: `sos-${incident.id}`, kind: 'sos', name: `SOS #${incident.id}`,
     detail: [statusLabel(incident.status), incident.address].filter(Boolean).join(' · '),
-    position: incidentPosition(incident),
+    position: responseMapPosition(incident.latitude, incident.longitude),
   }));
   const responders: MapPoint[] = snapshot?.responders.map(responder => {
     const age = Math.max(0, Math.floor((snapshot.asOf - responder.updatedAt) / 1000));
@@ -153,11 +147,23 @@ function AuthorizedMap() {
       accuracy: responder.accuracy, stale: age >= 15,
     };
   }) ?? [];
-  const points = [...incidents, ...responders];
+  const targetKey = target ? `sos-${target.alertId}` : null;
+  const recorded: MapPoint | null = snapshot && target?.recordedPosition && !incidents.some(point => point.key === targetKey)
+    ? { key: `sos-${target.alertId}`, kind: 'sos', name: `SOS #${target.alertId}`, detail: 'Reported location', position: target.recordedPosition }
+    : null;
+  const points = recorded ? [...incidents, ...responders, recorded] : [...incidents, ...responders];
 
   useEffect(() => {
     const campusMap = leaflet.current;
     if (!campusMap) return;
+    if (target && focusedTarget.current !== target) {
+      const requested = points.find(point => point.key === targetKey);
+      if (requested?.position) {
+        focusedTarget.current = target;
+        setSelected(requested.key);
+        campusMap.setView(requested.position, Math.max(17, campusMap.getZoom()), { animate: false });
+      }
+    }
     const visible = new Set<string>();
     for (const point of points) {
       if (!point.position) continue;
@@ -194,7 +200,7 @@ function AuthorizedMap() {
         radius: focus.accuracy, color: '#226d80', fillOpacity: .12, weight: 1, interactive: false,
       }).addTo(campusMap);
     }
-  }, [points, selected]);
+  }, [points, selected, target, targetKey]);
 
   function select(point: MapPoint) {
     setSelected(point.key);
@@ -237,6 +243,10 @@ function AuthorizedMap() {
           </a>
         </div>
         <aside className="live-response__roster" aria-label="Map locations">
+          {recorded && <section>
+            <h2>Past incident</h2>
+            <ul>{renderPoint(recorded)}</ul>
+          </section>}
           <section>
             <h2>Active SOS <span>{incidents.length}</span></h2>
             {incidents.length ? <ul>{incidents.map(renderPoint)}</ul> : <p>{snapshot ? 'No active SOS incidents.' : 'No data available.'}</p>}

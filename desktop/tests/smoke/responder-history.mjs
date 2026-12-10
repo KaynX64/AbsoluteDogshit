@@ -177,7 +177,13 @@ export async function verifyResponderHistory(run, wait, screenshot, resize) {
   await wait('document.activeElement === smoke.detailTrigger');
   await resize?.(originalViewport.width, originalViewport.height);
 
-  await run("window.fetch = smoke.beforeHistoryFetch; smoke.click('Queue', '.sb-item'); window.dispatchEvent(new Event('focus'))");
+  await run("smoke.state.liveMapAllowed = true; window.dispatchEvent(new Event('focus')); smoke.click('View', '#responder-record-panel button')");
+  await wait("Array.from(document.querySelectorAll('dialog button')).some(button => button.textContent.includes('Open reported location'))");
+  await run("smoke.click('Open reported location', 'dialog button')");
+  await wait("!document.querySelector('dialog[open]') && document.querySelector('.live-response__entry[aria-pressed=true]')?.textContent.includes('SOS #91')");
+  assert.match(await run("document.querySelector('.live-response__roster').textContent"), /Past incident.*SOS #91.*Reported location/);
+
+  await run("window.fetch = smoke.beforeHistoryFetch; smoke.state.liveMapAllowed = false; smoke.click('Queue', '.sb-item'); window.dispatchEvent(new Event('focus'))");
   await wait("document.querySelector('#rx-frequency')?.getClientRects().length");
   assert.equal(await run("document.querySelector('#rx-frequency').value"), 'Unfinished consultation draft fixture', 'History navigation preserves unfinished clinical work');
   await run("smoke.fill(document.querySelector('#rx-frequency'), smoke.previousFrequency)");

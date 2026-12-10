@@ -19,6 +19,7 @@ import Icon from '../shared/ui/Icon';
 
 import Sidebar from './Sidebar';
 import QualificationWorkspace from '../features/emergency/QualificationWorkspace';
+import { ResponseMapNavigation, type ResponseMapTarget } from '../features/emergency/responseMapNavigation';
 import TopBar from './TopBar';
 import TitleBar from './TitleBar';
 import LoginScreen from './LoginScreen';
@@ -87,6 +88,7 @@ function AppShell() {
   >('active');
   const [nurseViewMode, setNurseViewMode] = useState<'triage' | 'expected' | 'inventory' | 'analytics'>('triage');
   const [responseViews, setResponseViews] = useState<Record<string, string>>({});
+  const [responseMapTarget, setResponseMapTarget] = useState<ResponseMapTarget | null>(null);
 
   function destinationFor(role: string) {
     if (responseViews[role]) return responseViews[role];
@@ -100,7 +102,8 @@ function AppShell() {
   const { workspace, requestWorkspace } = useWorkspaceMotion(
     activeRoleView, destination, consoleNavigation(activeRoleView).map(item => item.key),
   );
-  function navigateTo(destination: string) {
+  function navigateTo(destination: string, mapTarget: ResponseMapTarget | null = null) {
+    setResponseMapTarget(mapTarget);
     requestWorkspace(activeRoleView, destination);
     if (responseDestinations.includes(destination)) {
       setResponseViews(current => ({ ...current, [activeRoleView]: destination })); return;
@@ -139,6 +142,7 @@ function AppShell() {
     // Purge cached credentials and role state from React memory
     setPassword('');
     setResponseViews({});
+    setResponseMapTarget(null);
     setEmail('');
     setActiveRoleView('');
     setUser(null);
@@ -387,6 +391,7 @@ const handleChangePassword = async (e: React.FormEvent) => {
     <TitleBar />
     <DesktopSocketContext.Provider value={desktopSocket}>
     <ResponderAccessProvider key={user.user_id}>
+    <ResponseMapNavigation.Provider value={target => navigateTo('liveResponseMap', target)}>
     <IncidentReportProvider>
     <div className="app-shell" data-theme-mode={mode} data-theme-preset={preset}>
       <Sidebar
@@ -416,6 +421,7 @@ const handleChangePassword = async (e: React.FormEvent) => {
           roleView={activeRoleView}
           roles={user.roles}
           onChangeRoleView={role => {
+            setResponseMapTarget(null);
             requestWorkspace(role, destinationFor(role));
             setActiveRoleView(role);
           }}
@@ -496,7 +502,7 @@ const handleChangePassword = async (e: React.FormEvent) => {
           {(destination === 'alertHistory' || destination === 'reports') && <ResponderRecords key={destination} history={destination === 'alertHistory'} />}
           {destination === 'liveResponseMap' && (
             <React.Suspense fallback={<p role="status">Loading {EMERGENCY_RESPONSE_MAP_LABEL}…</p>}>
-              <LiveResponseMap />
+              <LiveResponseMap target={responseMapTarget} />
             </React.Suspense>
           )}
         </main>
@@ -620,6 +626,7 @@ const handleChangePassword = async (e: React.FormEvent) => {
       )}
     </div>
     </IncidentReportProvider>
+    </ResponseMapNavigation.Provider>
     </ResponderAccessProvider>
     </DesktopSocketContext.Provider>
     </>

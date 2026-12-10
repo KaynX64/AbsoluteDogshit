@@ -66,13 +66,22 @@
   letter-spacing: 0.4px;
 }
 
-.ea-grid a {
+.ea-map-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   color: var(--primary);
   font-weight: 600;
   text-decoration: none;
   transition: color var(--dur-base) var(--ease);
 }
-.ea-grid a:hover { color: var(--primary-dark); text-decoration: underline; }
+.ea-map-button:hover { color: var(--primary-dark); text-decoration: underline; }
 
 .ea-actions {
   display: flex;

@@ -101,9 +101,6 @@ try {
       const { pathname: path, searchParams } = new URL(input.url || input, location.href);
       const many = entry => Array.from({ length: 30 }, (_, index) => entry(index + 1));
       const date = '2026-11-20T08:00:00.000Z';
-      if (path.endsWith('/emergency/responder-access') && smoke.state.liveMapAllowed) {
-        return Response.json({ authorized: true, tier: 'clinical', canViewLiveMap: true });
-      }
       if (path.endsWith('/emergency/live-response')) {
         if (smoke.state.liveMapDenied) return Response.json({}, { status: 403 });
         const asOf = Date.now();

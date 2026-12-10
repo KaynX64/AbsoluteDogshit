@@ -4,6 +4,7 @@ import Icon from '../../shared/ui/Icon';
 import { usePreviewResource } from '../../shared/ui/usePreviewResource';
 import { useIncidentReports } from './IncidentReportContext';
 import { reportRequest, reportedDate, outcomeLabel, type HistoryRecord, type FiledReport } from './reportApi';
+import { responseMapPosition, useOpenResponseMap } from './responseMapNavigation';
 
 export default function ResponderRecordDetail({ record, filed, onClose }: { record: HistoryRecord; filed: boolean; onClose: () => void }) {
   const [detail, setDetail] = useState<HistoryRecord | null>(null);
@@ -14,6 +15,8 @@ export default function ResponderRecordDetail({ record, filed, onClose }: { reco
   const [pdfLoading, setPdfLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { openReport, summary } = useIncidentReports();
+  const openMap = useOpenResponseMap();
+  const recordedPosition = responseMapPosition(detail?.latitude, detail?.longitude);
   const preview = usePreviewResource();
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => { if (filed && !summary?.canViewFiled) { preview.clear(); setPdf(null); setReport(null); } }, [filed, summary?.canViewFiled]);
@@ -66,9 +69,12 @@ export default function ResponderRecordDetail({ record, filed, onClose }: { reco
               <div><dt>Reported</dt><dd>{reportedDate(detail.createdAt)}</dd></div>
               <div><dt>Closed</dt><dd>{reportedDate(detail.resolvedAt)}</dd></div>
             </dl>
-            {detail.latitude !== null && detail.longitude !== null && <a className="rh-button" href={`https://www.google.com/maps?q=${detail.latitude},${detail.longitude}`} target="_blank" rel="noreferrer">
+            {openMap && recordedPosition && <button type="button" className="rh-button" onClick={() => {
+              onClose();
+              openMap({ alertId: detail.alertId, recordedPosition });
+            }}>
               <Icon name="map" size={18} />Open reported location
-            </a>}
+            </button>}
           </div>
           <section className="rh-detail-section">
             <h3>Recorded activity</h3>

@@ -2,6 +2,7 @@ import { useActionFeedback } from '../../shared/ui/feedback';
 // desktop/src/features/emergency/EmergencyAlertBanner.tsx
 import { useEffect, useRef, useState } from 'react';
 import { useResponderAccess } from './ResponderAccess';
+import { responseMapPosition, useOpenResponseMap } from './responseMapNavigation';
 import { subscribeToDesktopEvents, useDesktopSocket } from '../../platform/realtime/desktopRealtime';
 import { API_BASE_URL } from '../../config/api';
 import { CLIENT_INSTANCE_ID } from '../../platform/realtime/clientInstance';
@@ -21,10 +22,9 @@ interface EmergencyAlert {
   allergies?: string;
   chronicConditions?: string;
   emergencyContact?: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | string | null;
+  longitude: number | string | null;
   formattedAddress?: string;
-  googleMapsUrl: string;
   status: string;
   createdAt: string;
   // Server tiering: true when the recipient's responder level is not allowed
@@ -36,6 +36,7 @@ export default function EmergencyAlertBanner() {
   const { notify, notice } = useActionFeedback();
   const [alerts, setAlerts] = useState<EmergencyAlert[]>([]);
   const { tier, refreshAccess, canUpdateStatus } = useResponderAccess();
+  const openMap = useOpenResponseMap();
   const [updating, setUpdating] = useState<Set<number>>(new Set());
   const inFlight = useRef(new Set<number>());
   const refreshAlerts = useRef<(() => Promise<void>) | null>(null);
@@ -134,9 +135,8 @@ export default function EmergencyAlertBanner() {
               allergies: a.allergies ?? undefined,
               chronicConditions: undefined,
               emergencyContact: undefined,
-              latitude: Number(a.latitude),
-              longitude: Number(a.longitude),
-              googleMapsUrl: `https://www.google.com/maps?q=${a.latitude},${a.longitude}`,
+              latitude: a.latitude,
+              longitude: a.longitude,
               status: a.status,
               createdAt: a.created_at,
               medicalDetailsRedacted: a.medicalDetailsRedacted === true,
@@ -226,6 +226,7 @@ export default function EmergencyAlertBanner() {
       {/* ACTIVE EMERGENCY ALERTS BANNER */}
       {alerts.map((alert) => {
         const redacted = tier !== 'clinical' || alert.medicalDetailsRedacted !== false;
+        const position = responseMapPosition(alert.latitude, alert.longitude);
         return (
           <div key={alert.alertId} className="ea-alert">
             <div className="ea-alert-head">
@@ -277,18 +278,13 @@ export default function EmergencyAlertBanner() {
               <div>
                 <b>GPS Coordinates:</b><br />
                 <code style={{ fontFamily: T.mono, fontSize: 12, color: T.textSub }}>
-                  {Number(alert.latitude).toFixed(6)}, {Number(alert.longitude).toFixed(6)}
+                  {position ? `${position[0].toFixed(6)}, ${position[1].toFixed(6)}` : 'Not available'}
                 </code>
-                <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <a
-                    href={alert.googleMapsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <Icon name="location_on" size={14} /> Open in Google Maps
-                  </a>
-                </div>
+                {openMap && position && (
+                  <button className="ea-map-button" type="button" onClick={() => openMap({ alertId: alert.alertId })}>
+                    <Icon name="map" size={14} /> Open map
+                  </button>
+                )}
               </div>
             </div>
 

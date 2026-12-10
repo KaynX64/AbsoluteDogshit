@@ -7,12 +7,14 @@ import { CLIENT_INSTANCE_ID } from '../../platform/realtime/clientInstance';
 import Icon from '../../shared/ui/Icon';
 import { formatReportedTime } from './reportedTime';
 import { useResponderAccess } from './ResponderAccess';
+import { responseMapPosition, useOpenResponseMap } from './responseMapNavigation';
 
 export default function ResponderConsole() {
   const { notify, notice } = useActionFeedback();
   const [activeAlerts, setActiveAlerts] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const { tier, refreshAccess, canUpdateStatus } = useResponderAccess();
+  const openMap = useOpenResponseMap();
   const [updating, setUpdating] = useState<Set<number>>(new Set());
   const inFlight = useRef(new Set<number>());
   const [sendingTestSos, setSendingTestSos] = useState(false);
@@ -354,9 +356,7 @@ export default function ResponderConsole() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {activeAlerts.map((a) => {
             const s = statusStyle(a.status);
-            const lat = Number(a.latitude);
-            const lng = Number(a.longitude);
-            const hasCoords = !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0);
+            const position = responseMapPosition(a.latitude, a.longitude);
             const allergyIsWarning = a.allergies && a.allergies !== 'None' && a.allergies !== 'None listed';
 
             return (
@@ -452,11 +452,7 @@ export default function ResponderConsole() {
                   </div>
                 </div>
 
-                {/* GPS row (clickable, opens Google Maps) */}
-                <a
-                  href={hasCoords ? `https://www.google.com/maps?q=${lat},${lng}` : undefined}
-                  target="_blank"
-                  rel="noreferrer"
+                <div
                   style={{
                     display: 'flex', justifyContent: 'space-between',
                     alignItems: 'center', gap: 12,
@@ -464,8 +460,6 @@ export default function ResponderConsole() {
                     background: T.primaryTint,
                     borderRadius: T.radius.md,
                     marginBottom: 16,
-                    textDecoration: 'none',
-                    cursor: hasCoords ? 'pointer' : 'default',
                     border: `1px solid ${T.sage300}`,
                   }}
                 >
@@ -481,18 +475,15 @@ export default function ResponderConsole() {
                       fontFamily: T.mono, fontSize: 13, fontWeight: 700,
                       color: T.primary,
                     }}>
-                      {hasCoords ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : 'Not available'}
+                      {position ? `${position[0].toFixed(6)}, ${position[1].toFixed(6)}` : 'Not available'}
                     </div>
                   </div>
-                  {hasCoords && (
-                    <span style={{
-                      display: 'inline-flex', alignItems: 'center', gap: 6,
-                      fontSize: 12, fontWeight: 700, color: T.primary,
-                    }}>
-                      Open in Maps <Icon name="north_east" size={14} />
-                    </span>
+                  {openMap && position && (
+                    <button type="button" style={btnGhost} onClick={() => openMap({ alertId: a.alert_id })}>
+                      <Icon name="map" size={14} /> Open map
+                    </button>
                   )}
-                </a>
+                </div>
 
                 {/* Action row */}
                 <div style={{

@@ -3,6 +3,7 @@ import Icon from '../../shared/ui/Icon';
 import { allergyIsReal, mono, iconChip, smallButton, minutesSinceIso, duration, clockOf } from './nursePresentation';
 import type { SosAlert } from './nurseTypes';
 import { useResponderAccess } from '../emergency/ResponderAccess';
+import { responseMapPosition, useOpenResponseMap } from '../emergency/responseMapNavigation';
 
 interface SosBandProps {
   sosAlerts: SosAlert[];
@@ -22,6 +23,7 @@ export default function SosBand({
   setSosConfirm,
 }: SosBandProps) {
   const { tier } = useResponderAccess();
+  const openMap = useOpenResponseMap();
   if (!tier) return null;
   return (
     <section
@@ -233,15 +235,14 @@ export default function SosBand({
                 >
                   False alarm
                 </button>}
-                {a.latitude != null && a.longitude != null && (
-                  <a
-                    href={`https://www.google.com/maps?q=${a.latitude},${a.longitude}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ ...smallButton(false, T.primary), textDecoration: 'none', marginLeft: 'auto' }}
+                {openMap && responseMapPosition(a.latitude, a.longitude) && (
+                  <button
+                    type="button"
+                    onClick={() => openMap({ alertId: a.alert_id })}
+                    style={{ ...smallButton(false, T.primary), marginLeft: 'auto' }}
                   >
                     <Icon name="map" size={14} /> Open map
-                  </a>
+                  </button>
                 )}
               </div>
             </li>

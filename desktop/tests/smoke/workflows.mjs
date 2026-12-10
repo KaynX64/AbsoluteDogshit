@@ -37,6 +37,7 @@ export function installFixtures({ themeMode = 'dark' } = {}) {
     });
     if (path.endsWith('/emergency/responder-access')) return Response.json({
       authorized: state.responderTier !== null, tier: state.responderTier, isQualifiedResponder: true,
+      canViewLiveMap: state.responderTier === 'clinical' && Boolean(state.liveMapAllowed),
     });
     if (path.endsWith('/emergency/report-summary')) return Response.json({ pending: 0, overdue: 0, drafts: 0, canViewFiled: true });
     if (path.endsWith('/emergency/active')) {
